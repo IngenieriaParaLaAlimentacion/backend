@@ -106,7 +106,6 @@ async def get_ai_usage(
     _admin: UserActor = Depends(require_admin),
     service: PlatformAdminService = Depends(get_platform_admin_service),
 ) -> AiUsageResponse:
-    query.validate()
     report = await service.get_ai_usage(
         date_from=query.date_from,
         date_to=query.date_to,

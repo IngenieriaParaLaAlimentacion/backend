@@ -469,10 +469,6 @@ class AiUsageQuery:
         AiFeature | None, Query(description="Only the calls made by this feature.")
     ] = None
 
-    def validate(self) -> None:
-        """Raise InvalidDateRangeError if the date bounds are inverted."""
-        _validate_date_range(self.date_from, self.date_to, "date")
-
 
 @dataclass
 class PhotoCleanupQuery:

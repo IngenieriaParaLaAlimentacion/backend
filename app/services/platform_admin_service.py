@@ -13,7 +13,11 @@ from app.domain.ai import (
 )
 from app.domain.mail import EmailStatus, SmtpCheck
 from app.domain.user import UserActor
-from app.exceptions.domain_exceptions import AiUnavailableError, LlmUnavailableError
+from app.exceptions.domain_exceptions import (
+    AiUnavailableError,
+    InvalidDateRangeError,
+    LlmUnavailableError,
+)
 from app.services.email_service import check_smtp_connection
 from app.utils.dates import ARGENTINA_TZ, today_in_argentina
 
@@ -65,10 +69,16 @@ class PlatformAdminService:
 
         The period defaults to the current month up to today. The totals and the
         breakdowns cover only the calls that match the filters given.
+
+        Raises:
+            InvalidDateRangeError: the period, with its defaults applied, starts
+                after it ends.
         """
         today = today_in_argentina()
         date_from = date_from or today.replace(day=1)
         date_to = date_to or today
+        if date_from > date_to:
+            raise InvalidDateRangeError("date_from cannot be after date_to")
         start = datetime.combine(date_from, time.min, ARGENTINA_TZ)
         end = datetime.combine(date_to + timedelta(days=1), time.min, ARGENTINA_TZ)
         repo = self.uow.ai_usage_repo
