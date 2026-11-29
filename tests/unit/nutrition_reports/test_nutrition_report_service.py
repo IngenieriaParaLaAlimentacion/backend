@@ -390,20 +390,34 @@ async def test_unavailable_summary_stays_so_when_the_ai_fails_again():
     uow.commit.assert_not_awaited()
 
 
-@pytest.mark.parametrize(
-    "saved",
-    [None, saved_report(SummaryStatus.UNAVAILABLE)],
-    ids=["new_month", "unavailable_summary"],
-)
-async def test_summary_needed_with_ai_turned_off_is_rejected_without_saving(saved):
+async def test_new_month_needing_a_summary_with_ai_turned_off_is_rejected():
     analysis, _ = monthly_analysis()
-    service, uow, _, llm = make_service(analysis, saved=saved, ai_enabled=False)
+    service, uow, _, llm = make_service(analysis, ai_enabled=False)
 
     with pytest.raises(AiDisabledError):
         await service.get_or_generate_report(ESTABLISHMENT_ID, "2026-09", ADMIN)
 
     llm.complete.assert_not_awaited()
     uow.nutrition_report_repo.create.assert_not_awaited()
+    uow.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [saved_report(SummaryStatus.UNAVAILABLE), saved_empty_report()],
+    ids=["unavailable_summary", "empty_month_now_with_data"],
+)
+async def test_saved_report_is_returned_unchanged_with_ai_turned_off(saved):
+    analysis, _ = monthly_analysis()
+    service, uow, _, llm = make_service(analysis, saved=saved, ai_enabled=False)
+
+    report, created = await service.get_or_generate_report(
+        ESTABLISHMENT_ID, "2026-09", ADMIN
+    )
+
+    assert (report, created) == (saved, False)
+    llm.complete.assert_not_awaited()
+    uow.nutrition_report_repo.update.assert_not_awaited()
     uow.commit.assert_not_awaited()
 
 

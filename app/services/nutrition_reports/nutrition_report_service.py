@@ -14,6 +14,7 @@ from app.domain.nutrition_report import NutritionReportListingParams, SummarySta
 from app.domain.pagination import PaginatedResult
 from app.domain.user import UserActor
 from app.exceptions.domain_exceptions import (
+    AiDisabledError,
     LlmClientError,
     LlmQuotaExhaustedError,
     LlmUnavailableError,
@@ -108,8 +109,9 @@ class NutritionReportService:
                 no known conversion to grams.
             NutritionReportGenerationTimeoutError: the whole request exceeded
                 its time budget; nothing is saved.
-            AiDisabledError: the report needs the AI to write its summary and
-                AI is turned off for the platform or the establishment.
+            AiDisabledError: a month never saved needs the AI to write its
+                summary and AI is turned off for the platform or the
+                establishment.
         """
         deadline = asyncio.timeout(settings.report_generation_timeout_seconds)
         try:
@@ -297,7 +299,7 @@ class NutritionReportService:
             fresh = await self._generate(
                 report.establishment_id, first_day, month, actor
             )
-        except NutritionReportConversionUnavailableError:
+        except (NutritionReportConversionUnavailableError, AiDisabledError):
             # The report exists, so the request returns it as saved instead of
             # failing like a month that was never saved.
             return
@@ -312,8 +314,16 @@ class NutritionReportService:
         await self.uow.commit()
 
     async def _write_summary_again(self, report: NutritionReport) -> None:
-        """Ask the AI again for the summary of a saved report, keeping its analysis."""
-        await check_ai_enabled(self.uow, report.establishment_id)
+        """Ask the AI again for the summary of a saved report, keeping its analysis.
+
+        With AI turned off, the report is kept as it is.
+        """
+        try:
+            await check_ai_enabled(self.uow, report.establishment_id)
+        except AiDisabledError:
+            # The saved report is still returned; the summary is asked for again
+            # once AI is back on.
+            return
         snapshot = NutritionReportAnalysis.model_validate(report.analysis)
         summary = await self._write_summary(
             snapshot, report.establishment_id, report.month
