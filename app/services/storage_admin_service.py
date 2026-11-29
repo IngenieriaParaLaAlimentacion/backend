@@ -27,11 +27,7 @@ _IN_PROGRESS_GRACE = timedelta(minutes=15)
 
 
 class StorageAdminService:
-    """Usage and cleanup of the receipt photos in external storage.
-
-    Storage is the source of truth: sizes and upload dates come from listing it,
-    so photos whose intake was never saved are counted and cleaned as well.
-    """
+    """Usage and cleanup of the receipt photos in external storage."""
 
     def __init__(self, uow: IUnitOfWork, storage: IObjectStorage) -> None:
         self.uow = uow
@@ -44,6 +40,8 @@ class StorageAdminService:
             StorageUnavailableError: storage could not be listed.
         """
         try:
+            # Storage, not the intakes table, is the source of truth: photos whose
+            # intake was never saved are counted and cleaned as well.
             return await self.storage.list(RECEIPT_PHOTO_PREFIX)
         except ObjectStorageError as exc:
             logger.warning("storage.list_failed", error_type=type(exc).__name__)

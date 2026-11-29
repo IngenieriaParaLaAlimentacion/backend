@@ -3,13 +3,13 @@ from abc import ABC, abstractmethod
 from app.domain.storage import StoredObject
 
 
+# Key naming stays with the callers so every module that stores a file can share
+# this port and the same bucket.
 class IObjectStorage(ABC):
     """Port for binary objects in external storage.
 
-    Callers own their own key naming (namespacing, extension, uniqueness) --
-    this port only knows how to write, list and delete keys and does not
-    generate one itself, so it stays reusable across every module that stores a
-    file (receipt photos today) against the same underlying bucket.
+    Callers own their key naming (namespacing, extension, uniqueness): this port
+    writes, lists and deletes keys and never generates one.
     """
 
     @abstractmethod

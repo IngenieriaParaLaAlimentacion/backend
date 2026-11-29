@@ -1,15 +1,6 @@
-"""Access checks shared by the services and dependencies that need them.
-
-The token carries a role but no establishment scope, so a user's right to act
-on a given establishment is resolved at request time against their approved
-relations. Every service that writes or reads establishment-scoped data goes
-through here rather than re-deriving the rule.
-
-The token also cannot tell whether the user was blocked after it was issued, so
-every authenticated request checks the user's status here as well.
-
-Admins can turn AI off for the whole platform or for one establishment, so every
-service that calls the LLM checks the switches here first.
+"""Access checks shared by the services and dependencies that need them: a
+user's access to an establishment, whether the user is blocked, and whether AI
+is enabled for an establishment.
 """
 
 from uuid import UUID
@@ -47,6 +38,8 @@ async def check_establishment_access(
     """
     if actor.role != UserRole.FIELD_WORKER:
         return
+    # The token carries no establishment scope: access is resolved per request
+    # against the approved relations, here and nowhere else.
     if not await _has_approved_relation(uow, actor.user_id, establishment_id):
         raise EstablishmentAccessDeniedError()
 
@@ -85,6 +78,8 @@ async def check_user_not_blocked(uow: IUnitOfWork, user_id: UUID) -> None:
     Raises:
         UserBlockedError: the actor is blocked.
     """
+    # Read from the DB on every request: a token cannot tell whether the user
+    # was blocked after it was issued.
     status = await uow.user_repo.get_status(user_id)
     if status == UserStatus.BLOCKED:
         raise UserBlockedError()
