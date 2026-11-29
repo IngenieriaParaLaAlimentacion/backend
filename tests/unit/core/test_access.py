@@ -5,8 +5,12 @@ import pytest
 
 from app.domain.establishment import UserEstablishmentStatus
 from app.domain.user import UserActor, UserRole, UserStatus
-from app.exceptions.domain_exceptions import EstablishmentAccessDeniedError
+from app.exceptions.domain_exceptions import (
+    AiDisabledError,
+    EstablishmentAccessDeniedError,
+)
 from app.services.access import (
+    check_ai_enabled,
     check_establishment_access,
     check_field_work_access,
     check_user_not_blocked,
@@ -115,3 +119,30 @@ class TestCheckEstablishmentAccess:
             await check_establishment_access(
                 uow, _actor(UserRole.FIELD_WORKER), uuid.uuid4()
             )
+
+
+class TestCheckAiEnabled:
+    async def test_ai_on_for_platform_and_establishment_is_allowed(
+        self, stub_ai_switches
+    ):
+        uow = AsyncMock()
+        stub_ai_switches(uow)
+        await check_ai_enabled(uow, uuid.uuid4())
+
+    @pytest.mark.parametrize(
+        ("platform", "establishment", "scope"),
+        [
+            (False, True, "global"),
+            # The platform switch wins, so the client is told to ask a superadmin.
+            (False, False, "global"),
+            (True, False, "establishment"),
+        ],
+    )
+    async def test_ai_off_at_either_level_is_denied_with_its_scope(
+        self, stub_ai_switches, platform, establishment, scope
+    ):
+        uow = AsyncMock()
+        stub_ai_switches(uow, platform=platform, establishment=establishment)
+        with pytest.raises(AiDisabledError) as exc_info:
+            await check_ai_enabled(uow, uuid.uuid4())
+        assert exc_info.value.extensions["scope"] == scope

@@ -31,7 +31,7 @@ from app.schemas.food_intakes.receipt_schema import (
     ReceiptExtraction,
     ReceiptProposalResponse,
 )
-from app.services.access import check_establishment_access
+from app.services.access import check_ai_enabled, check_establishment_access
 from app.services.food_intakes.food_intake_service import FoodIntakeService
 
 logger = structlog.get_logger()
@@ -256,11 +256,14 @@ class ReceiptIntakeService:
             EstablishmentNotFoundError: ``establishment_id`` does not exist.
             EstablishmentAccessDeniedError: field worker without approved
                 access to the establishment.
+            AiDisabledError: AI is turned off for the platform or the
+                establishment.
         """
         self._validate_image(content_type, image)
 
         await self.uow.establishment_repo.get_by_id_or_raise(establishment_id)
         await check_establishment_access(self.uow, actor, establishment_id)
+        await check_ai_enabled(self.uow, establishment_id)
 
         try:
             result = await self.llm_client.complete(

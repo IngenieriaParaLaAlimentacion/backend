@@ -46,7 +46,11 @@ from app.schemas.recipes.recipe_schema import (
     RecommendationResponse,
     ReuseInput,
 )
-from app.services.access import check_establishment_access, check_field_work_access
+from app.services.access import (
+    check_ai_enabled,
+    check_establishment_access,
+    check_field_work_access,
+)
 from app.services.food_outflows.food_outflow_service import FoodOutflowService
 from app.services.nutrition.compositions import composition_from_food
 from app.services.nutrition.grams import GramsConverter
@@ -124,6 +128,7 @@ class RecipeService:
     ) -> GenerationSnapshot:
         """Load one plain snapshot, then release the database connection."""
         establishment = await self._access(data.establishment_id, actor)
+        await check_ai_enabled(self.uow, data.establishment_id)
         rows = await self.uow.food_stock_repo.stocked_foods(data.establishment_id)
         converter = await GramsConverter.load(self.uow, [food for food, _ in rows])
         foods = {

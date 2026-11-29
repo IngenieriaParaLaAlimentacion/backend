@@ -112,7 +112,7 @@ through environment configuration. Hosting-provider restriction is optional;
 request price caps remain zero.
 
 Services call centralized establishment-access helpers explicitly before scoped
-work. Routes parse and delegate, and do not duplicate those permission rules.
+work, and `check_ai_enabled` before any LLM call (see `docs/auth.md`, AI switches). Routes parse and delegate, and do not duplicate those permission rules.
 
 ## Deployment
 

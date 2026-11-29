@@ -13,6 +13,12 @@
       "description": "Raised when inviting an address that already has a pending invitation."
     },
     {
+      "type": "/errors/ai/disabled",
+      "status": 403,
+      "exception": "AiDisabledError",
+      "description": "Raised when an AI feature is used while an admin has turned AI off."
+    },
+    {
       "type": "/errors/ai/quota-exhausted",
       "status": 429,
       "exception": "AiQuotaExhaustedError",

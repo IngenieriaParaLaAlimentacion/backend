@@ -691,6 +691,24 @@ class UserBlockedError(ForbiddenError):
         )
 
 
+class AiDisabledError(ForbiddenError):
+    """Raised when an AI feature is used while an admin has turned AI off.
+
+    Args:
+        scope (str): ``global`` when AI is off for the whole platform, or
+            ``establishment`` when it is off only for the establishment.
+    """
+
+    error_type = "ai/disabled"
+
+    def __init__(self, scope: str):
+        super().__init__(
+            "AI disabled",
+            "AI features have been turned off by an administrator.",
+            extensions={"scope": scope},
+        )
+
+
 class InvalidTokenError(UnauthorizedError, abstract=True):
     """Base exception for a token that is invalid, expired, or revoked.
 

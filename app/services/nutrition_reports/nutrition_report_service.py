@@ -30,7 +30,7 @@ from app.schemas.nutrition_reports.nutrition_report_schema import (
     NutritionReportResponse,
     NutritionReportSummary,
 )
-from app.services.access import check_establishment_access
+from app.services.access import check_ai_enabled, check_establishment_access
 from app.services.nutrition.nutrition_service import NutritionService
 from app.services.nutrition_reports.analysis import build_analysis
 from app.services.nutrition_reports.pdf import render_report_pdf
@@ -107,6 +107,8 @@ class NutritionReportService:
                 no known conversion to grams.
             NutritionReportGenerationTimeoutError: the whole request exceeded
                 its time budget; nothing is saved.
+            AiDisabledError: the report needs the AI to write its summary and
+                AI is turned off for the platform or the establishment.
         """
         deadline = asyncio.timeout(settings.report_generation_timeout_seconds)
         try:
@@ -256,6 +258,7 @@ class NutritionReportService:
         summary = None
         summary_status = SummaryStatus.NOT_APPLICABLE
         if analysis.has_data:
+            await check_ai_enabled(self.uow, establishment_id)
             summary = await self._write_summary(snapshot, establishment_id, first_day)
             summary_status = (
                 SummaryStatus.GENERATED if summary else SummaryStatus.UNAVAILABLE
@@ -309,6 +312,7 @@ class NutritionReportService:
 
     async def _write_summary_again(self, report: NutritionReport) -> None:
         """Ask the AI again for the summary of a saved report, keeping its analysis."""
+        await check_ai_enabled(self.uow, report.establishment_id)
         snapshot = NutritionReportAnalysis.model_validate(report.analysis)
         summary = await self._write_summary(
             snapshot, report.establishment_id, report.month

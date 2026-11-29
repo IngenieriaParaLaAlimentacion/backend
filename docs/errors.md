@@ -28,6 +28,7 @@ to the first list index), never its value.
 |---|---|---|---|
 | `/errors/account-pending-validation` | 403 | `PendingValidationError` | Exception raised when a user attempts to log in with a pending account. |
 | `/errors/admin/invite-already-pending` | 409 | `InvitePendingError` | Raised when inviting an address that already has a pending invitation. |
+| `/errors/ai/disabled` | 403 | `AiDisabledError` | Raised when an AI feature is used while an admin has turned AI off. |
 | `/errors/ai/quota-exhausted` | 429 | `AiQuotaExhaustedError` | Inference is temporarily blocked by a provider usage limit. |
 | `/errors/ai/unavailable` | 503 | `AiUnavailableError` | An eligible AI processing endpoint is currently unavailable. |
 | `/errors/auth/invalid-recovery-token` | 401 | `InvalidRecoveryTokenError` | Raised when a password recovery token is unusable. |

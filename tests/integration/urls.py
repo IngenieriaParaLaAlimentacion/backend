@@ -10,3 +10,5 @@ CHARACTERIZATION_URL = "/api/v1/establishments/{establishment_id}/characterizati
 SUBJECTS_URL = "/api/v1/subjects"
 MEASUREMENTS_URL = "/api/v1/measurements"
 SURVEYS_URL = "/api/v1/surveys"
+ADMIN_AI_URL = "/api/v1/admin/ai"
+ADMIN_ESTABLISHMENT_AI_URL = "/api/v1/admin/establishments/{establishment_id}/ai"

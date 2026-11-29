@@ -119,7 +119,7 @@ named `data`. Declare `**RATE_LIMITED_RESPONSES` (from `app/api/v1/params.py`) i
 
 | Role | Description                                                                |
 |---|----------------------------------------------------------------------------|
-| `superadmin` | Same as `admin`, and can also change the role of admins. Never assignable through the API. |
+| `superadmin` | Same as `admin`, and can also change the role of admins and turn AI off for the whole platform. Never assignable through the API. |
 | `admin` | Full access to all data and all establishments. Can manage users.          |
 | `analyst` | Can view data across all establishments, including dashboards and reports. |
 | `field_worker` | Can only load and view data for their assigned establishments.             |
@@ -184,6 +184,25 @@ The rule lives in `AdminService` and uses the same role table as the role change
 - A user with no row in `users` is not rejected by this check.
 
 The backend assumes a single instance; see the ADR for what changes if that stops being true.
+
+### AI switches
+
+Admins can turn the AI features (receipt photo proposal, recipe proposals and the
+monthly nutrition report summary) off without a redeploy. The switches live in the
+database, so a change applies to the next request.
+
+| Switch | Endpoint | Who |
+|---|---|---|
+| Whole platform (`platform_settings.ai_enabled`) | `PUT /api/v1/admin/ai` | `superadmin` |
+| One establishment (`establishments.ai_enabled`) | `PUT /api/v1/admin/establishments/{id}/ai` | `admin`, `superadmin` |
+
+`GET /api/v1/admin/ai` returns both, for `admin` and `superadmin`. AI runs only when both
+switches are on. Services that call the LLM check them through `check_ai_enabled`
+(`app/services/access.py`), after the establishment access check. With AI off they answer
+`403`, error type `ai/disabled`, with `scope` set to `global` or `establishment`, and never
+call OpenRouter. A nutrition report fails only when it would need the AI: saved reports,
+their PDFs and months without intakes still work. Manual intakes, and confirming an
+intake with its photo, do not use AI and are unaffected.
 
 ---
 

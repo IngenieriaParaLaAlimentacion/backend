@@ -13,6 +13,7 @@ from app.domain.food_intake import FoodIntakeOriginType
 from app.domain.unit_conversion import ConversionFactors
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
+    AiDisabledError,
     EstablishmentAccessDeniedError,
     EstablishmentNotFoundError,
     ImageContentMismatchError,
@@ -62,11 +63,12 @@ def field_worker_actor() -> UserActor:
 
 
 @pytest.fixture
-def uow(stub_establishment_lookup):
-    """A mocked UoW whose establishment exists and whose relations are approved
-    unless a test overrides them."""
+def uow(stub_establishment_lookup, stub_ai_switches):
+    """A mocked UoW whose establishment exists, with AI on, and whose relations
+    are approved unless a test overrides them."""
     _uow = AsyncMock()
     stub_establishment_lookup(_uow, establishment=object())
+    stub_ai_switches(_uow)
     _uow.user_establishment_repo.get_relation = AsyncMock(return_value=None)
     _uow.food_repo.find_best_match = AsyncMock(return_value=None)
     _uow.food_equivalence_repo.get_factors_by_food_ids = _factors_for_every_food(
@@ -374,6 +376,27 @@ class TestEstablishmentChecks:
                 actor=field_worker_actor,
             )
 
+    async def test_ai_turned_off_is_rejected_without_calling_the_llm(
+        self,
+        uow,
+        storage,
+        food_intake_service,
+        llm_client,
+        admin_actor,
+        stub_ai_switches,
+    ):
+        stub_ai_switches(uow, establishment=False)
+
+        service = ReceiptIntakeService(uow, storage, food_intake_service, llm_client)
+        with pytest.raises(AiDisabledError):
+            await service.propose_from_photo(
+                establishment_id=uuid.uuid4(),
+                content_type="image/png",
+                image=PNG_BYTES,
+                actor=admin_actor,
+            )
+        llm_client.complete.assert_not_awaited()
+
 
 class TestExtraction:
     """propose_from_photo's LLM-backed extraction step."""
@@ -654,6 +677,32 @@ class TestExtraction:
 class TestConfirmFromPhoto:
     """Every check that would make registration fail must run before the
     photo is uploaded, so a rejected confirm never leaves an orphan in R2."""
+
+    async def test_photo_is_saved_and_registered_with_ai_turned_off(
+        self,
+        uow,
+        storage,
+        food_intake_service,
+        llm_client,
+        admin_actor,
+        stub_ai_switches,
+    ):
+        """Confirming a photo intake needs no AI, so it works with AI off."""
+        stub_ai_switches(uow, platform=False, establishment=False)
+        uow.food_intake_repo.get_by_id = AsyncMock(return_value=None)
+        registered = object()
+        food_intake_service.register = AsyncMock(return_value=(registered, True))
+
+        service = ReceiptIntakeService(uow, storage, food_intake_service, llm_client)
+        result = await service.confirm_from_photo(
+            data=_intake_request(),
+            content_type="image/png",
+            image=PNG_BYTES,
+            actor=admin_actor,
+        )
+
+        assert result == (registered, True)
+        storage.save.assert_awaited_once()
 
     async def test_happy_path_saves_photo_then_registers(
         self, uow, storage, food_intake_service, llm_client, admin_actor

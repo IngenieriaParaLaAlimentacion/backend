@@ -54,6 +54,7 @@ from app.repositories.notifications import (
 from app.repositories.nutrition_reports.nutrition_report_repository import (
     NutritionReportRepository,
 )
+from app.repositories.platform import PlatformSettingsRepository
 from app.repositories.recipes.recipe_repository import RecipeRepository
 from app.repositories.subjects.subject_event_repository import SubjectEventRepository
 from app.repositories.subjects.subject_repository import SubjectRepository
@@ -110,6 +111,7 @@ class UnitOfWork(IUnitOfWork):
         self.stale_cycle_repo = StaleEstablishmentCycleRepository(self.session)
         self.push_delivery_job_repo = PushDeliveryJobRepository(self.session)
         self.health_repo = HealthRepository(self.session)
+        self.platform_settings_repo = PlatformSettingsRepository(self.session)
         return self
 
     async def commit(self) -> None:

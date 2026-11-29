@@ -30,6 +30,7 @@ from tests.integration.nutrition_reports.helpers import (
     save,
     save_other_establishment,
 )
+from tests.integration.urls import ADMIN_ESTABLISHMENT_AI_URL
 
 ROOT = "/api/v1"
 
@@ -299,6 +300,27 @@ async def test_month_without_intakes_is_saved_as_no_data_without_calling_the_ai(
         None,
     )
     assert report_llm.calls == []
+
+
+async def test_month_with_data_returns_403_with_ai_off_for_the_establishment(
+    client, admin_headers, db_establishment, rice_in_march, report_llm
+):
+    await client.put(
+        ADMIN_ESTABLISHMENT_AI_URL.format(establishment_id=db_establishment.id),
+        json={"enabled": False},
+        headers=admin_headers,
+    )
+
+    response = await client.put(
+        report_url(db_establishment.id, MARCH), headers=admin_headers
+    )
+
+    assert response.status_code == 403
+    assert response.json()["type"] == "/errors/ai/disabled"
+    assert response.json()["scope"] == "establishment"
+    assert report_llm.calls == []
+    listed = await client.get(list_url(db_establishment.id), headers=admin_headers)
+    assert listed.json()["items"] == []
 
 
 async def test_report_with_a_failed_summary_is_written_again_on_the_next_request(

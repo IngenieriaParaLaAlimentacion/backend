@@ -38,6 +38,7 @@ from app.services.nutrition.nutrition_service import NutritionService
 from app.services.nutrition_reports.nutrition_report_service import (
     NutritionReportService,
 )
+from app.services.platform_admin_service import PlatformAdminService
 from app.services.subjects.subject_service import SubjectService
 from app.services.surveys.survey_response_service import SurveyResponseService
 from app.services.surveys.survey_service import SurveyService
@@ -67,6 +68,12 @@ async def get_admin_service() -> AsyncGenerator[AdminService, None]:
     async with UnitOfWork() as uow:
         auth_service = AuthService(uow)
         yield AdminService(uow, auth_service)
+
+
+async def get_platform_admin_service() -> AsyncGenerator[PlatformAdminService, None]:
+    """Provide a PlatformAdminService backed by a fresh UnitOfWork."""
+    async with UnitOfWork() as uow:
+        yield PlatformAdminService(uow)
 
 
 async def get_establishment_service() -> AsyncGenerator[EstablishmentService, None]:
@@ -252,6 +259,13 @@ async def get_optional_actor(
 
 async def require_admin(token: str | None = Depends(oauth2_scheme)) -> UserActor:
     return await _get_authenticated_actor(token, {UserRole.ADMIN, UserRole.SUPERADMIN})
+
+
+async def require_superadmin(
+    token: str | None = Depends(oauth2_scheme),
+) -> UserActor:
+    """Dependency that accepts only the superadmin role."""
+    return await _get_authenticated_actor(token, UserRole.SUPERADMIN)
 
 
 async def require_any(token: str | None = Depends(oauth2_scheme)) -> UserActor:
