@@ -9,6 +9,7 @@ import structlog
 from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.unit_of_work import IUnitOfWork
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.food_outflow import FoodOutflowCategory
 from app.domain.nutrition import (
     StockedFood,
@@ -237,7 +238,9 @@ class RecipeService:
         """Prepare one snapshot, generate without DB connections, then save."""
         snapshot = await self._generation_snapshot(data, actor)
         proposals = await RecipeGenerator(
-            self.llm, NutritionService(self.uow)
+            self.llm,
+            NutritionService(self.uow),
+            AiUsageContext(AiFeature.RECIPE, data.establishment_id),
         ).generate(data, snapshot)
         request = RecipeRequestRecord(
             id=uuid4(),

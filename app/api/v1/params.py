@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import Query, status
 
 from app.domain.activity import ActivityListingParams, ActivityType
+from app.domain.ai import AiFeature
 from app.domain.establishment import (
     EstablishmentCreationRequestListingParams,
     EstablishmentCreationRequestSortOrder,
@@ -442,3 +443,31 @@ class EstablishmentCreationRequestListingQuery(LocationQuery):
             status=self.status,
             sort_order=self.sort_order,
         )
+
+
+@dataclass
+class AiUsageQuery:
+    date_from: Annotated[
+        date | None,
+        Query(
+            description="First day of the period, inclusive. Defaults to the first "
+            "day of the current month (Argentina time)."
+        ),
+    ] = None
+    date_to: Annotated[
+        date | None,
+        Query(
+            description="Last day of the period, inclusive. Defaults to today "
+            "(Argentina time)."
+        ),
+    ] = None
+    establishment_id: Annotated[
+        UUID | None, Query(description="Only the calls made for this establishment.")
+    ] = None
+    feature: Annotated[
+        AiFeature | None, Query(description="Only the calls made by this feature.")
+    ] = None
+
+    def validate(self) -> None:
+        """Raise InvalidDateRangeError if the date bounds are inverted."""
+        _validate_date_range(self.date_from, self.date_to, "date")

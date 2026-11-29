@@ -2,16 +2,22 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 
-from app.api.v1.params import AUTH_RESPONSES, ESTABLISHMENT_NOT_FOUND_RESPONSES
+from app.api.v1.params import (
+    AUTH_RESPONSES,
+    ESTABLISHMENT_NOT_FOUND_RESPONSES,
+    AiUsageQuery,
+)
 from app.core.dependencies import (
     get_platform_admin_service,
     require_admin,
     require_superadmin,
 )
 from app.domain.user import UserActor
-from app.schemas.platform.ai_settings_schema import (
+from app.schemas.platform.ai_schema import (
+    AiKeyUsageResponse,
     AiStatusResponse,
     AiSwitchRequest,
+    AiUsageResponse,
     EstablishmentAiResponse,
 )
 from app.services.platform_admin_service import PlatformAdminService
@@ -78,3 +84,55 @@ async def set_establishment_ai(
     """
     enabled = await service.set_establishment_ai(establishment_id, body.enabled)
     return EstablishmentAiResponse(establishment_id=establishment_id, enabled=enabled)
+
+
+@router.get(
+    "/ai/usage",
+    response_model=AiUsageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get the AI usage over a period",
+    description="Returns the AI calls, tokens and cost (USD, as OpenRouter reports "
+    "it) between two days, inclusive, in total and broken down by feature and by "
+    "establishment, costliest first. The period defaults to the current month. "
+    "Every billed attempt counts, including retries and answers that could not be "
+    "used. Accessible by admins only.",
+    responses={
+        **AUTH_RESPONSES,
+        status.HTTP_400_BAD_REQUEST: {"description": "date_from is after date_to"},
+    },
+)
+async def get_ai_usage(
+    query: AiUsageQuery = Depends(),
+    _admin: UserActor = Depends(require_admin),
+    service: PlatformAdminService = Depends(get_platform_admin_service),
+) -> AiUsageResponse:
+    query.validate()
+    report = await service.get_ai_usage(
+        date_from=query.date_from,
+        date_to=query.date_to,
+        establishment_id=query.establishment_id,
+        feature=query.feature,
+    )
+    return AiUsageResponse.from_report(report)
+
+
+@router.get(
+    "/ai/key",
+    response_model=AiKeyUsageResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get the spending and limit of the OpenRouter key",
+    description="Asks OpenRouter for what the API key has spent (total, today, "
+    "this week and this month, in USD) and for its spending limit. Nothing is "
+    "stored. Accessible by admins only.",
+    responses={
+        **AUTH_RESPONSES,
+        status.HTTP_503_SERVICE_UNAVAILABLE: {
+            "description": "The key is not configured or OpenRouter did not answer"
+        },
+    },
+)
+async def get_key_usage(
+    _admin: UserActor = Depends(require_admin),
+    service: PlatformAdminService = Depends(get_platform_admin_service),
+) -> AiKeyUsageResponse:
+    return AiKeyUsageResponse.model_validate(await service.get_key_usage())

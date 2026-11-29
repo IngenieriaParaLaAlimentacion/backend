@@ -185,7 +185,7 @@ The rule lives in `AdminService` and uses the same role table as the role change
 
 The backend assumes a single instance; see the ADR for what changes if that stops being true.
 
-### AI switches
+### AI administration
 
 Admins can turn the AI features (receipt photo proposal, recipe proposals and the
 monthly nutrition report summary) off without a redeploy. The switches live in the
@@ -203,6 +203,18 @@ switches are on. Services that call the LLM check them through `check_ai_enabled
 call OpenRouter. A nutrition report fails only when it would need the AI: saved reports,
 their PDFs and months without intakes still work. Manual intakes, and confirming an
 intake with its photo, do not use AI and are unaffected.
+
+Admins and superadmins can also follow what the AI costs:
+
+- `GET /api/v1/admin/ai/usage`: calls, tokens and cost (USD, as OpenRouter reports it)
+  over a period, which defaults to the current month, in total and broken down by
+  feature and by establishment. It can be filtered by establishment and feature. Every
+  billed attempt is recorded in `ai_usage_records`, apart from the request's own
+  transaction, including retries and answers that could not be used. Who made the call
+  is not recorded.
+- `GET /api/v1/admin/ai/key`: what the OpenRouter key has spent and its limit, asked of
+  OpenRouter on each request. Nothing is stored. It answers `503 ai/unavailable` when
+  the key is not configured or OpenRouter does not answer.
 
 ---
 

@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.config.settings import settings
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.food_catalog import MeasurementUnit
 from app.domain.food_intake import FoodIntakeOriginType
 from app.domain.unit_conversion import ConversionFactors
@@ -427,6 +428,9 @@ class TestExtraction:
         assert all(line.food is None for line in proposal.lines)
         assert proposal.message is None
         storage.save.assert_not_called()  # nothing is stored until confirmation
+        assert llm_client.complete.await_args.kwargs["usage_context"] == (
+            AiUsageContext(AiFeature.RECEIPT, establishment_id)
+        )
 
     async def test_extracted_quantity_and_unit_text_are_returned_when_present(
         self, uow, storage, food_intake_service, llm_client, admin_actor

@@ -8,6 +8,7 @@ import pytest
 from structlog.testing import capture_logs
 
 from app.config.settings import settings
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.nutrition import MonthlyIntakeAnalysis
 from app.domain.nutrition_report import NutritionReportListingParams, SummaryStatus
 from app.domain.user import UserActor, UserRole
@@ -115,6 +116,9 @@ async def test_new_month_is_calculated_written_up_and_saved():
     assert report.summary == SUMMARY
     assert report.analysis["energy_kcal"] == analysis.indicators.energy_kcal
     llm.complete.assert_awaited_once()
+    assert llm.complete.await_args.kwargs["usage_context"] == AiUsageContext(
+        AiFeature.REPORT, ESTABLISHMENT_ID
+    )
     uow.nutrition_report_repo.create.assert_awaited_once_with(report)
     uow.commit.assert_awaited_once()
 

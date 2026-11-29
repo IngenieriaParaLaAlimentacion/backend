@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.unit_of_work import IUnitOfWork
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.nutrition import MonthlyIntakeAnalysis, ReferenceProfile
 from app.domain.nutrition_report import NutritionReportListingParams, SummaryStatus
 from app.domain.pagination import PaginatedResult
@@ -336,6 +337,7 @@ class NutritionReportService:
                 prompt=build_prompt(snapshot),
                 response_schema=RESPONSE_SCHEMA,
                 models=settings.openrouter_report_models,
+                usage_context=AiUsageContext(AiFeature.REPORT, establishment_id),
             )
             return parse_summary(raw)
         except LlmQuotaExhaustedError:

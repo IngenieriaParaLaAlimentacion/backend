@@ -11,6 +11,7 @@ from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.object_storage import IObjectStorage
 from app.core.interfaces.unit_of_work import IUnitOfWork
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.food_intake import FoodIntakeDomain
 from app.domain.printed_quantity import parse_printed_quantity
 from app.domain.unit_conversion import ConversionFactors, prefill_from_printed
@@ -271,6 +272,7 @@ class ReceiptIntakeService:
                 response_schema=_EXTRACTION_RESPONSE_SCHEMA,
                 image=image,
                 image_content_type=content_type,
+                usage_context=AiUsageContext(AiFeature.RECEIPT, establishment_id),
             )
             extracted = ReceiptExtraction.model_validate(result)
         except (LlmClientError, ValidationError) as exc:

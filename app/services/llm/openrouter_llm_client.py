@@ -2,13 +2,16 @@ import asyncio
 import base64
 import json
 import random
+from decimal import Decimal
 from typing import Any
 
 import httpx
 import structlog
 from fastapi import status
 
+from app.core.interfaces.ai_usage_recorder import IAiUsageRecorder
 from app.core.interfaces.llm_client import ILlmClient
+from app.domain.ai import AiUsageContext, LlmKeyUsage, LlmUsage
 from app.exceptions.domain_exceptions import (
     LlmClientError,
     LlmQuotaExhaustedError,
@@ -27,17 +30,58 @@ class _PermanentUnavailable(LlmUnavailableError):
     pass
 
 
+def _optional_decimal(value: Any) -> Decimal | None:
+    """Return the value as a Decimal, keeping None."""
+    return None if value is None else Decimal(str(value))
+
+
 class OpenRouterLlmClient(ILlmClient):
     """Structured text and image completions through configured OpenRouter models."""
 
-    def __init__(self, *, settings, transport=None):
+    def __init__(
+        self,
+        *,
+        settings,
+        usage_recorder: IAiUsageRecorder | None = None,
+        transport=None,
+    ):
         self.settings = settings
+        self.usage_recorder = usage_recorder
         self._http = httpx.AsyncClient(
             base_url="https://openrouter.ai/api/v1/",
             timeout=httpx.Timeout(settings.openrouter_request_timeout_seconds),
             follow_redirects=False,
             transport=transport,
         )
+
+    async def key_usage(self) -> LlmKeyUsage:
+        """Return the spending and limit of the API key, as OpenRouter reports them.
+
+        Raises:
+            LlmUnavailableError: the key is not configured, or OpenRouter did not
+                answer with the key's data.
+        """
+        key = self.settings.openrouter_api_key
+        if not key:
+            raise LlmUnavailableError("Inference is not configured")
+        try:
+            response = await self._http.get(
+                "key", headers={"Authorization": f"Bearer {key.get_secret_value()}"}
+            )
+            response.raise_for_status()
+            data = response.json()["data"]
+            return LlmKeyUsage(
+                usage=Decimal(str(data["usage"])),
+                usage_daily=Decimal(str(data["usage_daily"])),
+                usage_weekly=Decimal(str(data["usage_weekly"])),
+                usage_monthly=Decimal(str(data["usage_monthly"])),
+                limit=_optional_decimal(data.get("limit")),
+                limit_remaining=_optional_decimal(data.get("limit_remaining")),
+                limit_reset=data.get("limit_reset"),
+            )
+        except (httpx.HTTPError, ArithmeticError, KeyError, TypeError, ValueError):
+            logger.warning("llm.key_usage_unavailable", gateway="openrouter")
+            raise LlmUnavailableError("Key usage unavailable") from None
 
     async def aclose(self) -> None:
         """Close reusable network connections."""
@@ -49,7 +93,9 @@ class OpenRouterLlmClient(ILlmClient):
             raise LlmClientError("Inference transport cleanup failed") from None
 
     @staticmethod
-    def _read_response(response: httpx.Response) -> dict[str, Any]:
+    def _read_body(response: httpx.Response) -> dict[str, Any]:
+        """Return the response body, or raise for a response that reports an
+        error."""
         code = response.status_code
         has_error = code >= status.HTTP_400_BAD_REQUEST
         body = {}
@@ -90,6 +136,11 @@ class OpenRouterLlmClient(ILlmClient):
             ):
                 raise LlmUnavailableError("Provider unavailable")
             raise LlmClientError("Provider rejected structured completion")
+        return body
+
+    @staticmethod
+    def _read_content(body: dict[str, Any]) -> dict[str, Any]:
+        """Return the JSON object the completion holds."""
         try:
             choice = body["choices"][0]
             message = choice["message"]
@@ -107,6 +158,36 @@ class OpenRouterLlmClient(ILlmClient):
                 "Provider returned invalid structured content"
             ) from None
 
+    @staticmethod
+    def _read_usage(body: dict[str, Any], requested_model: str) -> LlmUsage | None:
+        """Return the usage the provider reported, or None if it reported none."""
+        usage = body.get("usage")
+        if not isinstance(usage, dict):
+            return None
+        model = body.get("model")
+        try:
+            return LlmUsage(
+                model=model if isinstance(model, str) and model else requested_model,
+                prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                completion_tokens=int(usage.get("completion_tokens") or 0),
+                cost=Decimal(str(usage.get("cost") or 0)),
+            )
+        except (ArithmeticError, TypeError, ValueError):
+            return None
+
+    async def _record_usage(
+        self,
+        context: AiUsageContext | None,
+        body: dict[str, Any],
+        requested_model: str,
+    ) -> None:
+        """Record the usage of a billed attempt when a context was given."""
+        if context is None or self.usage_recorder is None:
+            return
+        usage = self._read_usage(body, requested_model)
+        if usage is not None:
+            await self.usage_recorder.record(context, usage)
+
     async def complete(
         self,
         *,
@@ -115,6 +196,7 @@ class OpenRouterLlmClient(ILlmClient):
         image: bytes | None = None,
         image_content_type: str | None = None,
         models: list[str] | None = None,
+        usage_context: AiUsageContext | None = None,
     ) -> dict[str, Any]:
         """Return one parsed JSON object within a single completion budget."""
         try:
@@ -127,12 +209,20 @@ class OpenRouterLlmClient(ILlmClient):
                     image=image,
                     image_content_type=image_content_type,
                     models=models,
+                    usage_context=usage_context,
                 )
         except TimeoutError:
             raise LlmUnavailableError("Completion deadline exceeded") from None
 
     async def _complete(
-        self, *, prompt, response_schema, image, image_content_type, models
+        self,
+        *,
+        prompt,
+        response_schema,
+        image,
+        image_content_type,
+        models,
+        usage_context,
     ):
         settings = self.settings
         key = settings.openrouter_api_key
@@ -194,7 +284,11 @@ class OpenRouterLlmClient(ILlmClient):
                     json=payload,
                     headers={"Authorization": f"Bearer {key.get_secret_value()}"},
                 )
-                return self._read_response(response)
+                body = self._read_body(response)
+                # Recorded before the content is checked: an invalid answer is
+                # billed all the same.
+                await self._record_usage(usage_context, body, model)
+                return self._read_content(body)
             except (LlmQuotaExhaustedError, _PermanentUnavailable):
                 raise  # Account quota/auth failures are not fixed by model fallback.
             except (httpx.TransportError, LlmUnavailableError) as exc:

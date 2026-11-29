@@ -31,6 +31,7 @@ from app.services.food_intakes.receipt_intake_service import ReceiptIntakeServic
 from app.services.food_outflows.food_outflow_service import FoodOutflowService
 from app.services.food_stock.food_stock_service import FoodStockService
 from app.services.health_service import HealthService
+from app.services.llm.ai_usage_recorder import AiUsageRecorder
 from app.services.llm.openrouter_llm_client import OpenRouterLlmClient
 from app.services.measurements.measurement_service import MeasurementService
 from app.services.notifications.device_service import DeviceService
@@ -68,12 +69,6 @@ async def get_admin_service() -> AsyncGenerator[AdminService, None]:
     async with UnitOfWork() as uow:
         auth_service = AuthService(uow)
         yield AdminService(uow, auth_service)
-
-
-async def get_platform_admin_service() -> AsyncGenerator[PlatformAdminService, None]:
-    """Provide a PlatformAdminService backed by a fresh UnitOfWork."""
-    async with UnitOfWork() as uow:
-        yield PlatformAdminService(uow)
 
 
 async def get_establishment_service() -> AsyncGenerator[EstablishmentService, None]:
@@ -142,9 +137,20 @@ async def get_llm_client(request: Request) -> ILlmClient:
     if client is None:
         # No await between lookup and assignment: concurrent requests cannot
         # create two clients on the application event loop.
-        client = OpenRouterLlmClient(settings=settings)
+        client = OpenRouterLlmClient(
+            settings=settings, usage_recorder=AiUsageRecorder()
+        )
         request.app.state.llm_client = client
     return client
+
+
+async def get_platform_admin_service(
+    llm_client: ILlmClient = Depends(get_llm_client),
+) -> AsyncGenerator[PlatformAdminService, None]:
+    """Provide a PlatformAdminService backed by a fresh UnitOfWork and the AI
+    client."""
+    async with UnitOfWork() as uow:
+        yield PlatformAdminService(uow, llm_client)
 
 
 async def get_receipt_intake_service(

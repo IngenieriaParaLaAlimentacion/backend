@@ -1,15 +1,26 @@
+from datetime import date, datetime, time, timedelta
 from uuid import UUID
 
+from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.unit_of_work import IUnitOfWork
-from app.domain.ai import AiDisabledEstablishment, AiStatus
+from app.domain.ai import (
+    AiDisabledEstablishment,
+    AiFeature,
+    AiStatus,
+    AiUsageReport,
+    LlmKeyUsage,
+)
 from app.domain.user import UserActor
+from app.exceptions.domain_exceptions import AiUnavailableError, LlmUnavailableError
+from app.utils.dates import ARGENTINA_TZ, today_in_argentina
 
 
 class PlatformAdminService:
     """Administration of the platform's external services."""
 
-    def __init__(self, uow: IUnitOfWork) -> None:
+    def __init__(self, uow: IUnitOfWork, llm: ILlmClient | None = None) -> None:
         self.uow = uow
+        self.llm = llm
 
     async def get_ai_status(self) -> AiStatus:
         """Return whether AI is on for the platform and which establishments
@@ -39,3 +50,45 @@ class PlatformAdminService:
         await self.uow.establishment_repo.set_ai_enabled(establishment_id, enabled)
         await self.uow.commit()
         return enabled
+
+    async def get_ai_usage(
+        self,
+        date_from: date | None = None,
+        date_to: date | None = None,
+        establishment_id: UUID | None = None,
+        feature: AiFeature | None = None,
+    ) -> AiUsageReport:
+        """Return the AI usage between two days, inclusive, in Argentina time.
+
+        The period defaults to the current month up to today. The totals and the
+        breakdowns cover only the calls that match the filters given.
+        """
+        today = today_in_argentina()
+        date_from = date_from or today.replace(day=1)
+        date_to = date_to or today
+        start = datetime.combine(date_from, time.min, ARGENTINA_TZ)
+        end = datetime.combine(date_to + timedelta(days=1), time.min, ARGENTINA_TZ)
+        repo = self.uow.ai_usage_repo
+        return AiUsageReport(
+            date_from=date_from,
+            date_to=date_to,
+            totals=await repo.totals(start, end, establishment_id, feature),
+            by_feature=await repo.by_feature(start, end, establishment_id, feature),
+            by_establishment=await repo.by_establishment(
+                start, end, establishment_id, feature
+            ),
+        )
+
+    async def get_key_usage(self) -> LlmKeyUsage:
+        """Return the spending and limit of the AI provider key.
+
+        Raises:
+            AiUnavailableError: the key is not configured or the provider did
+                not answer.
+        """
+        if self.llm is None:
+            raise AiUnavailableError()
+        try:
+            return await self.llm.key_usage()
+        except LlmUnavailableError as exc:
+            raise AiUnavailableError() from exc
