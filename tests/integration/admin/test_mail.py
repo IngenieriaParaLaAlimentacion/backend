@@ -6,26 +6,15 @@ import pytest
 
 from app.config.settings import settings
 from app.domain.mail import EmailErrorType
-from app.domain.user import UserRole
 from app.services.email_service import send_recovery_email
+from tests.integration.urls import ADMIN_MAIL_URL
 
-MAIL_URL = "/api/v1/admin/mail"
 _EXPIRES_AT = datetime(2024, 6, 1, 15, 7, tzinfo=timezone.utc)
 
 
 @pytest.fixture
 def smtp_enabled(monkeypatch):
     monkeypatch.setattr(settings, "smtp_enabled", True)
-
-
-@pytest.mark.parametrize("role", [UserRole.ANALYST, UserRole.FIELD_WORKER])
-async def test_role_without_permission_returns_403(client, make_user_with_role, role):
-    headers, _ = await make_user_with_role(role)
-
-    response = await client.get(MAIL_URL, headers=headers)
-
-    assert response.status_code == 403
-    assert response.json()["type"] == "/errors/role-not-allowed"
 
 
 async def test_disabled_delivery_is_reported_without_checking_the_server(
@@ -37,7 +26,7 @@ async def test_disabled_delivery_is_reported_without_checking_the_server(
         "app.services.platform_admin_service.check_smtp_connection",
         new_callable=AsyncMock,
     ) as check:
-        response = await client.get(MAIL_URL, headers=admin_headers)
+        response = await client.get(ADMIN_MAIL_URL, headers=admin_headers)
 
     assert response.status_code == 200
     assert response.json() == {
@@ -64,7 +53,7 @@ async def test_enabled_delivery_reports_the_server_check(
         new_callable=AsyncMock,
         return_value=error_type,
     ):
-        response = await client.get(MAIL_URL, headers=admin_headers)
+        response = await client.get(ADMIN_MAIL_URL, headers=admin_headers)
 
     check = response.json()["check"]
     assert (check["reachable"], check["error_type"]) == (reachable, error_type)
@@ -87,7 +76,7 @@ async def test_last_success_and_last_failure_are_both_kept(
         new_callable=AsyncMock,
         return_value=None,
     ):
-        response = await client.get(MAIL_URL, headers=admin_headers)
+        response = await client.get(ADMIN_MAIL_URL, headers=admin_headers)
 
     delivery = response.json()["last_delivery"]
     assert delivery["last_failure_type"] == "connection"

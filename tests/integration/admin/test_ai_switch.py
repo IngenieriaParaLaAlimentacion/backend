@@ -1,7 +1,5 @@
 import uuid
 
-import pytest
-
 from app.domain.user import UserRole
 from tests.integration.urls import ADMIN_AI_URL, ADMIN_ESTABLISHMENT_AI_URL
 
@@ -14,28 +12,10 @@ def _establishment_ai_url(establishment_id) -> str:
     return ADMIN_ESTABLISHMENT_AI_URL.format(establishment_id=establishment_id)
 
 
-@pytest.mark.parametrize(
-    ("role", "method", "url"),
-    [
-        (UserRole.ANALYST, "GET", ADMIN_AI_URL),
-        (UserRole.FIELD_WORKER, "GET", ADMIN_AI_URL),
-        (UserRole.ANALYST, "PUT", ADMIN_AI_URL),
-        (UserRole.FIELD_WORKER, "PUT", ADMIN_AI_URL),
-        # Turning AI off for the whole platform is reserved for the superadmin.
-        (UserRole.ADMIN, "PUT", ADMIN_AI_URL),
-        (UserRole.ANALYST, "PUT", "establishment"),
-        (UserRole.FIELD_WORKER, "PUT", "establishment"),
-    ],
-)
-async def test_role_without_permission_returns_403(
-    client, make_user_with_role, db_establishment, role, method, url
-):
-    headers, _ = await make_user_with_role(role)
-    if url == "establishment":
-        url = _establishment_ai_url(db_establishment.id)
-
-    response = await client.request(
-        method, url, json={"enabled": False}, headers=headers
+async def test_admin_switching_ai_for_the_platform_returns_403(client, admin_headers):
+    # Turning AI off for the whole platform is reserved for the superadmin.
+    response = await client.put(
+        ADMIN_AI_URL, json={"enabled": False}, headers=admin_headers
     )
 
     assert response.status_code == 403

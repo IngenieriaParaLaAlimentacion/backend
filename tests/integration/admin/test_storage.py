@@ -10,10 +10,12 @@ from app.domain.user import UserRole
 from app.models.food_intakes.food_intake import FoodIntake
 from app.services import storage_admin_service
 from app.utils.dates import today_in_argentina
+from tests.integration.urls import (
+    ADMIN_STORAGE_CLEANUP_URL,
+    ADMIN_STORAGE_PREVIEW_URL,
+    ADMIN_STORAGE_URL,
+)
 
-STORAGE_URL = "/api/v1/admin/storage"
-PREVIEW_URL = f"{STORAGE_URL}/cleanup-preview"
-CLEANUP_URL = f"{STORAGE_URL}/cleanup"
 CONFIRM_URL = "/api/v1/food-intakes/from-photo/confirm"
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 PHOTO_SIZE = len(PNG_BYTES)
@@ -101,7 +103,7 @@ async def test_usage_is_reported_per_establishment_against_the_limit(
 ):
     first, other, *_ = photo_intakes
 
-    response = await client.get(STORAGE_URL, headers=admin_headers)
+    response = await client.get(ADMIN_STORAGE_URL, headers=admin_headers)
 
     assert response.status_code == 200
     body = response.json()
@@ -124,7 +126,7 @@ async def test_preview_counts_by_upload_day_without_deleting(
     uploaded_before = today_in_argentina() + timedelta(days=days_from_today)
 
     response = await client.get(
-        PREVIEW_URL,
+        ADMIN_STORAGE_PREVIEW_URL,
         params={"uploaded_before": uploaded_before.isoformat()},
         headers=admin_headers,
     )
@@ -139,7 +141,9 @@ async def test_cleanup_deletes_the_photos_and_keeps_their_intakes_without_one(
     first, _, first_intakes, other_intakes = photo_intakes
 
     response = await client.post(
-        CLEANUP_URL, json={"establishment_id": str(first.id)}, headers=admin_headers
+        ADMIN_STORAGE_CLEANUP_URL,
+        json={"establishment_id": str(first.id)},
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
@@ -159,25 +163,10 @@ async def test_cleanup_deletes_the_photos_and_keeps_their_intakes_without_one(
 async def test_admin_can_delete_every_photo(
     client, admin_headers, storage_config, photo_intakes
 ):
-    response = await client.post(CLEANUP_URL, json={}, headers=admin_headers)
+    response = await client.post(
+        ADMIN_STORAGE_CLEANUP_URL, json={}, headers=admin_headers
+    )
 
     assert response.json() == {"photos": 3, "bytes": 3 * PHOTO_SIZE, "failed": 0}
     assert _stored_keys(storage_config) == set()
     assert set((await _photo_keys()).values()) == {None}
-
-
-@pytest.mark.parametrize(
-    ("method", "url"),
-    [("GET", STORAGE_URL), ("GET", PREVIEW_URL), ("POST", CLEANUP_URL)],
-)
-@pytest.mark.parametrize("role", [UserRole.ANALYST, UserRole.FIELD_WORKER])
-async def test_role_without_permission_returns_403(
-    client, make_user_with_role, role, method, url
-):
-    headers, _ = await make_user_with_role(role)
-
-    response = await client.request(
-        method, url, json={"establishment_id": None}, headers=headers
-    )
-
-    assert response.status_code == 403

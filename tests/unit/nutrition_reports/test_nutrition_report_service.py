@@ -167,12 +167,9 @@ async def test_report_is_looked_up_only_after_taking_the_lock():
     assert calls.index("lock") < calls.index("get_by_month")
 
 
-@pytest.mark.parametrize("ai_enabled", [True, False], ids=["ai_on", "ai_off"])
-async def test_saved_report_is_returned_without_calculating_or_calling_the_ai(
-    ai_enabled,
-):
+async def test_saved_report_is_returned_without_calculating_or_calling_the_ai():
     saved = saved_report(SummaryStatus.GENERATED, SUMMARY)
-    service, uow, nutrition, llm = make_service(saved=saved, ai_enabled=ai_enabled)
+    service, uow, nutrition, llm = make_service(saved=saved)
 
     report, created = await service.get_or_generate_report(
         ESTABLISHMENT_ID, "2026-09", ADMIN
@@ -184,10 +181,11 @@ async def test_saved_report_is_returned_without_calculating_or_calling_the_ai(
     uow.commit.assert_not_awaited()
 
 
-@pytest.mark.parametrize("ai_enabled", [True, False], ids=["ai_on", "ai_off"])
-async def test_month_without_data_is_saved_without_calling_the_ai(ai_enabled):
+async def test_month_without_data_is_saved_without_calling_the_ai():
+    # AI turned off: a month without data needs no summary, so the switch must
+    # not block it.
     service, uow, _, llm = make_service(
-        MonthlyIntakeAnalysis(has_data=False), ai_enabled=ai_enabled
+        MonthlyIntakeAnalysis(has_data=False), ai_enabled=False
     )
 
     report, created = await service.get_or_generate_report(

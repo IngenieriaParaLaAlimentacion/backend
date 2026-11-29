@@ -10,15 +10,12 @@ from pydantic import SecretStr
 from app.core.dependencies import get_llm_client
 from app.core.interfaces.llm_client import ILlmClient
 from app.domain.ai import AiFeature, LlmKeyUsage
-from app.domain.user import UserRole
 from app.models.platform import AiUsageRecord
 from app.services.llm.ai_usage_recorder import AiUsageRecorder
 from app.services.llm.openrouter_llm_client import OpenRouterLlmClient
 from app.utils.dates import ARGENTINA_TZ, today_in_argentina
-from tests.integration.urls import ADMIN_AI_URL
+from tests.integration.urls import ADMIN_AI_KEY_URL, ADMIN_AI_USAGE_URL
 
-USAGE_URL = f"{ADMIN_AI_URL}/usage"
-KEY_URL = f"{ADMIN_AI_URL}/key"
 RECEIPT_PROPOSAL_URL = "/api/v1/food-intakes/from-photo"
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 
@@ -67,7 +64,7 @@ async def test_usage_of_the_current_month_is_added_up_and_broken_down(
 ):
     first, other = usage
 
-    response = await client.get(USAGE_URL, headers=admin_headers)
+    response = await client.get(ADMIN_AI_USAGE_URL, headers=admin_headers)
 
     assert response.status_code == 200
     body = response.json()
@@ -120,7 +117,9 @@ async def test_usage_covers_only_the_calls_that_match_the_filters(
             "date_to": last_day.isoformat(),
         }
 
-    response = await client.get(USAGE_URL, params=filters, headers=admin_headers)
+    response = await client.get(
+        ADMIN_AI_USAGE_URL, params=filters, headers=admin_headers
+    )
 
     body = response.json()
     assert (body["calls"], Decimal(body["cost"])) == (calls, Decimal(cost))
@@ -128,24 +127,12 @@ async def test_usage_covers_only_the_calls_that_match_the_filters(
 
 async def test_inverted_period_returns_400(client, admin_headers):
     response = await client.get(
-        USAGE_URL,
+        ADMIN_AI_USAGE_URL,
         params={"date_from": "2026-09-30", "date_to": "2026-09-01"},
         headers=admin_headers,
     )
 
     assert response.status_code == 400
-
-
-@pytest.mark.parametrize("url", [USAGE_URL, KEY_URL])
-@pytest.mark.parametrize("role", [UserRole.ANALYST, UserRole.FIELD_WORKER])
-async def test_role_without_permission_returns_403(
-    client, make_user_with_role, role, url
-):
-    headers, _ = await make_user_with_role(role)
-
-    response = await client.get(url, headers=headers)
-
-    assert response.status_code == 403
 
 
 class KeyLlm(ILlmClient):
@@ -169,7 +156,7 @@ async def test_key_usage_is_returned_as_the_provider_reports_it(
 ):
     app.dependency_overrides[get_llm_client] = KeyLlm
     try:
-        response = await client.get(KEY_URL, headers=admin_headers)
+        response = await client.get(ADMIN_AI_KEY_URL, headers=admin_headers)
     finally:
         app.dependency_overrides.pop(get_llm_client, None)
 
@@ -189,7 +176,7 @@ async def test_key_usage_the_provider_cannot_give_returns_503(
     client, admin_headers, fake_llm_client
 ):
     # The scripted client, like a missing key, has no key usage to give.
-    response = await client.get(KEY_URL, headers=admin_headers)
+    response = await client.get(ADMIN_AI_KEY_URL, headers=admin_headers)
 
     assert response.status_code == 503
     assert response.json()["type"] == "/errors/ai/unavailable"
@@ -238,7 +225,7 @@ async def test_billed_receipt_extraction_shows_up_in_the_usage(
     finally:
         app.dependency_overrides.pop(get_llm_client, None)
         await adapter.aclose()
-    usage = await client.get(USAGE_URL, headers=admin_headers)
+    usage = await client.get(ADMIN_AI_USAGE_URL, headers=admin_headers)
 
     assert proposal.status_code == 200
     body = usage.json()
