@@ -203,16 +203,20 @@ class OpenRouterLlmClient(ILlmClient):
             async with asyncio.timeout(
                 self.settings.openrouter_completion_timeout_seconds
             ):
-                return await self._complete(
+                body, model = await self._complete(
                     prompt=prompt,
                     response_schema=response_schema,
                     image=image,
                     image_content_type=image_content_type,
                     models=models,
-                    usage_context=usage_context,
                 )
         except TimeoutError:
             raise LlmUnavailableError("Completion deadline exceeded") from None
+        # Outside the deadline: recording must not turn an answer into a failure.
+        # Recorded before the content is checked: an invalid answer is billed all
+        # the same.
+        await self._record_usage(usage_context, body, model)
+        return self._read_content(body)
 
     async def _complete(
         self,
@@ -222,8 +226,9 @@ class OpenRouterLlmClient(ILlmClient):
         image,
         image_content_type,
         models,
-        usage_context,
-    ):
+    ) -> tuple[dict[str, Any], str]:
+        """Return the response body of the first attempt that got one, and the
+        model it was asked of."""
         settings = self.settings
         key = settings.openrouter_api_key
         if models is not None:
@@ -284,11 +289,7 @@ class OpenRouterLlmClient(ILlmClient):
                     json=payload,
                     headers={"Authorization": f"Bearer {key.get_secret_value()}"},
                 )
-                body = self._read_body(response)
-                # Recorded before the content is checked: an invalid answer is
-                # billed all the same.
-                await self._record_usage(usage_context, body, model)
-                return self._read_content(body)
+                return self._read_body(response), model
             except (LlmQuotaExhaustedError, _PermanentUnavailable):
                 raise  # Account quota/auth failures are not fixed by model fallback.
             except (httpx.TransportError, LlmUnavailableError) as exc:

@@ -659,6 +659,30 @@ async def test_billed_answer_that_cannot_be_used_is_recorded_all_the_same(
     assert usage.model == configured_settings.openrouter_recipe_models[0]
 
 
+async def test_slow_recording_never_turns_an_answer_into_a_failure(
+    configured_settings,
+):
+    configured_settings.openrouter_completion_timeout_seconds = 0.05
+
+    class SlowUsage(IAiUsageRecorder):
+        async def record(self, context, usage) -> None:
+            await asyncio.sleep(0.1)
+
+    client = OpenRouterLlmClient(
+        settings=configured_settings,
+        usage_recorder=SlowUsage(),
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={**completion(), "usage": BILLED_USAGE})
+        ),
+    )
+    try:
+        assert await client.complete(
+            prompt="synthetic", response_schema={}, usage_context=USAGE_CONTEXT
+        ) == {"lines": []}
+    finally:
+        await client.aclose()
+
+
 @pytest.mark.parametrize(
     ("response", "context"),
     [
