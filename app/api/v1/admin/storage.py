@@ -59,17 +59,10 @@ async def preview_storage_cleanup(
     response_model=CleanupResponse,
     status_code=status.HTTP_200_OK,
     summary="Clean up storage",
-    description="Deletes from the bucket the receipt photos the filter covers. "
-    "Their food intakes are kept, with no photo. Admins must give at least one "
-    "filter; only the superadmin may give none, which deletes every photo.",
-    responses={
-        **AUTH_RESPONSES,
-        status.HTTP_403_FORBIDDEN: {
-            "description": "Insufficient permissions, or a cleanup with no filter "
-            "by someone other than the superadmin"
-        },
-        **_STORAGE_UNAVAILABLE,
-    },
+    description="Deletes from the bucket the receipt photos the filter covers; "
+    "with no filter, every photo. Their food intakes are kept, with no photo. "
+    "Accessible by admins only.",
+    responses={**AUTH_RESPONSES, **_STORAGE_UNAVAILABLE},
 )
 async def clean_up_storage(
     body: PhotoCleanupRequest,
@@ -79,8 +72,6 @@ async def clean_up_storage(
     """Delete the photos the filter covers.
 
     Raises:
-        RoleNotAllowedError: a cleanup with no filter by someone other than the
-            superadmin.
         StorageUnavailableError: storage could not be listed or reached.
     """
     result = await service.cleanup(body.to_domain(), admin)

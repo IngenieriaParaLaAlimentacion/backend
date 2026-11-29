@@ -7,18 +7,13 @@ import pytest
 
 from app.domain.storage import PhotoCleanupFilter, StoredObject
 from app.domain.user import UserActor, UserRole
-from app.exceptions.domain_exceptions import (
-    ObjectStorageError,
-    RoleNotAllowedError,
-    StorageUnavailableError,
-)
+from app.exceptions.domain_exceptions import ObjectStorageError, StorageUnavailableError
 from app.services.storage_admin_service import StorageAdminService
 
 COMEDOR = uuid.uuid4()
 MERENDERO = uuid.uuid4()
 DELETED = uuid.uuid4()
 ADMIN = UserActor(user_id=uuid.uuid4(), role=UserRole.ADMIN)
-SUPERADMIN = UserActor(user_id=uuid.uuid4(), role=UserRole.SUPERADMIN)
 # 2026-09-10 00:00 in Argentina (UTC-3).
 SEPT_10_ART = datetime(2026, 9, 10, 3, 0, tzinfo=timezone.utc)
 
@@ -107,16 +102,6 @@ async def test_preview_and_cleanup_cover_the_same_photos(cleanup_filter, expecte
     uow.food_intake_repo.clear_photo_keys.assert_awaited_once_with(deleted)
 
 
-async def test_cleanup_without_filter_by_an_admin_is_rejected_untouched():
-    service, uow, storage = make_service([photo(COMEDOR, 100)])
-
-    with pytest.raises(RoleNotAllowedError):
-        await service.cleanup(PhotoCleanupFilter(), ADMIN)
-
-    uow.food_intake_repo.clear_photo_keys.assert_not_awaited()
-    storage.delete.assert_not_awaited()
-
-
 async def test_photos_are_detached_and_committed_before_they_are_deleted():
     service, uow, storage = make_service([photo(COMEDOR, 100)])
     steps = []
@@ -124,7 +109,7 @@ async def test_photos_are_detached_and_committed_before_they_are_deleted():
     uow.commit.side_effect = lambda: steps.append("commit")
     storage.delete.side_effect = lambda _: steps.append("delete") or []
 
-    await service.cleanup(PhotoCleanupFilter(), SUPERADMIN)
+    await service.cleanup(PhotoCleanupFilter(), ADMIN)
 
     assert steps == ["detach", "commit", "delete"]
 
@@ -133,7 +118,7 @@ async def test_photos_that_could_not_be_deleted_are_reported_and_not_counted():
     kept, gone = photo(COMEDOR, 100), photo(COMEDOR, 300)
     service, _, _ = make_service([kept, gone], deleted_failures=[kept.key])
 
-    result = await service.cleanup(PhotoCleanupFilter(), SUPERADMIN)
+    result = await service.cleanup(PhotoCleanupFilter(), ADMIN)
 
     assert (result.photos, result.bytes, result.failed) == (1, 300, 1)
 

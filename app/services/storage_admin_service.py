@@ -15,12 +15,8 @@ from app.domain.storage import (
     StorageUsage,
     StoredObject,
 )
-from app.domain.user import UserActor, UserRole
-from app.exceptions.domain_exceptions import (
-    ObjectStorageError,
-    RoleNotAllowedError,
-    StorageUnavailableError,
-)
+from app.domain.user import UserActor
+from app.exceptions.domain_exceptions import ObjectStorageError, StorageUnavailableError
 from app.utils.dates import ARGENTINA_TZ
 
 logger = structlog.get_logger()
@@ -119,14 +115,8 @@ class StorageAdminService:
         without a photo.
 
         Raises:
-            RoleNotAllowedError: a cleanup with no filter, which deletes every
-                photo, by anyone but the superadmin.
             StorageUnavailableError: storage could not be listed or reached.
         """
-        if cleanup_filter.is_total and actor.role != UserRole.SUPERADMIN:
-            raise RoleNotAllowedError(
-                "Only the superadmin may delete every photo in storage."
-            )
         photos = await self._select(cleanup_filter)
         keys = [p.key for p in photos]
         # Detached and committed before deleting: a failed delete leaves files
@@ -145,7 +135,6 @@ class StorageAdminService:
             actor_id=str(actor.user_id),
             photos=len(freed),
             failed=len(failed),
-            total=cleanup_filter.is_total,
         )
         return CleanupResult(
             photos=len(freed), bytes=sum(p.size for p in freed), failed=len(failed)

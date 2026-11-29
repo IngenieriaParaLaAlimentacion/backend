@@ -43,11 +43,6 @@ class PhotoCleanupFilter:
     uploaded_before: date | None = None
     establishment_id: UUID | None = None
 
-    @property
-    def is_total(self) -> bool:
-        """Whether the cleanup covers every photo in storage."""
-        return self.uploaded_before is None and self.establishment_id is None
-
 
 @dataclass(frozen=True)
 class CleanupResult:
