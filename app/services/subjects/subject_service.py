@@ -13,7 +13,6 @@ from app.exceptions.domain_exceptions import (
     SubjectNotFoundError,
     UniqueConstraintError,
 )
-from app.reference_data.sap_reference import configured_ruleset
 from app.schemas.subjects.subject_schema import (
     SubjectRequest,
     SubjectResponse,
@@ -25,8 +24,7 @@ from app.services.measurements.assessment_projection import (
     begin_assessment_read,
     resolve_assessment_filters,
 )
-from app.services.measurements.assessment_service import persist_assessments
-from app.services.measurements.measurement_service import refresh_legacy_alerts
+from app.services.measurements.assessment_service import refresh_measurement_evaluation
 from app.utils.db import achunked
 
 # Subjects pulled per round trip before their latest measurements are looked
@@ -234,16 +232,9 @@ class SubjectService:
         if any(
             before.get(field) != after.get(field) for field in ("birth_date", "sex")
         ):
-            ruleset = configured_ruleset()
             measurements = await self.uow.measurement_repo.list_for_subject(subject.id)
-            await self.uow.measurement_assessment_repo.invalidate_other_versions(
-                [measurement.id for measurement in measurements],
-                ruleset.version if ruleset is not None else None,
-            )
             for measurement in measurements:
-                await refresh_legacy_alerts(self.uow, measurement, subject)
-                if ruleset is not None:
-                    await persist_assessments(self.uow, measurement, subject, ruleset)
+                await refresh_measurement_evaluation(self.uow, measurement, subject)
 
         await self.uow.subject_event_repo.append(
             subject_id=subject.id,

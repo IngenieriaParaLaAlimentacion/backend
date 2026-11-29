@@ -6,6 +6,7 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
+    computed_field,
     field_validator,
 )
 
@@ -13,6 +14,7 @@ from app.domain.common_domains import normalize_optional_str
 from app.domain.measurement import AlertSeverity, AlertType
 from app.domain.measurement_assessment import AssessmentStatus, Indicator, StatureMethod
 from app.domain.subject import Sex
+from app.reference_data.sap_reference import classification_label
 from app.schemas.common import IdentifierRefSchema
 from app.schemas.pagination import PaginatedResponse
 from app.schemas.types import ClientGeneratedId, RoundedBmi
@@ -105,6 +107,13 @@ class AssessmentResponse(BaseModel):
     reference_version: str | None
     alert: AssessmentAlertResponse | None
 
+    @computed_field
+    @property
+    def classification_label(self) -> str | None:
+        if self.classification is None:
+            return None
+        return classification_label(self.indicator, self.classification)
+
 
 class AssessmentFilterOptionResponse(BaseModel):
     """Available classifications for one filterable indicator."""
@@ -113,6 +122,7 @@ class AssessmentFilterOptionResponse(BaseModel):
 
     indicator: Indicator
     classifications: list[str]
+    classification_labels: dict[str, str]
 
 
 class AssessmentFiltersResponse(BaseModel):
@@ -130,7 +140,12 @@ class AssessmentFiltersResponse(BaseModel):
         return cls(
             indicators=[
                 AssessmentFilterOptionResponse(
-                    indicator=indicator, classifications=list(classifications)
+                    indicator=indicator,
+                    classifications=list(classifications),
+                    classification_labels={
+                        code: classification_label(indicator, code)
+                        for code in classifications
+                    },
                 )
                 for indicator, classifications in options.items()
             ]

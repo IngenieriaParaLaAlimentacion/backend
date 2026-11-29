@@ -22,7 +22,10 @@ def synthetic_sap_ruleset() -> SapRuleset:
                 "age_unit": "months",
                 "formula": "standard",
                 "stature_method": method,
-                "alternate_method_offset_cm": 0.5 if method else None,
+                "alternate_method_offset_cm": {
+                    StatureMethod.RECUMBENT: 0.5,
+                    StatureMethod.STANDING: -0.5,
+                }.get(method),
                 "bands": [
                     {
                         "lower": None,

@@ -1,5 +1,7 @@
 from uuid import uuid4
 
+import pytest
+
 from app.db.unit_of_work import UnitOfWork
 from app.domain.measurement_assessment import AssessmentStatus, Indicator
 from app.domain.user import UserRole
@@ -42,9 +44,15 @@ async def test_backfill_can_repeat_without_changing_raw_measurements(
 
     results = {result.indicator: result for result in data[measurement_id]}
     length = results[Indicator.LENGTH_FOR_AGE]
-    assert length.status == AssessmentStatus.INSUFFICIENT_DATA
+    assert length.status == AssessmentStatus.EVALUATED
     assert length.alert is None
     assert results[Indicator.WEIGHT_FOR_AGE].z_score == -2.5
+
+    manifest = ruleset.model_dump(mode="json", by_alias=True)
+    manifest["references"][0]["source"] = "Edited without a version bump"
+    changed = type(ruleset).model_validate(manifest)
+    with pytest.raises(ValueError, match="changed; use a new version"):
+        await backfill(changed, apply=True)
 
     assert await backfill(ruleset, apply=True) == 0
     assert "evaluated=0 missing_after=0" in capsys.readouterr().out

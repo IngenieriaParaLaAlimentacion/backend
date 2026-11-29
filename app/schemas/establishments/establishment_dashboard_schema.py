@@ -71,6 +71,7 @@ class AssessmentDistributionEntryResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     classification: str
+    classification_label: str
     count: int
     percentage: float
 
@@ -92,6 +93,7 @@ class AssessmentSummaryResponse(BaseModel):
 
     at_risk_count: int
     at_risk_percentage: float | None
+    total_evaluated: int
     indicators: list[IndicatorDistributionResponse]
 
 

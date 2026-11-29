@@ -67,8 +67,10 @@ poetry run alembic current
 
 Install the validated reference as `app/reference_data/sap/<version>/reference.json`.
 Set `SAP_ASSESSMENT_RULESET=<version>` on every backend instance that accepts
-measurement writes. Keep `SAP_ASSESSMENT_VISIBLE=false` during the historical
-reevaluation. Check coverage before and after applying it.
+measurement writes. For the first publication, leave
+`SAP_ASSESSMENT_VISIBLE_RULESET` empty during historical reevaluation.
+For an upgrade, set it explicitly to the currently published version. Keep
+both manifests installed until publication finishes.
 
 ```bash
 poetry run python -m scripts.backfill_measurement_assessments --ruleset-version VERSION --dry-run
@@ -80,9 +82,18 @@ The first and last commands report missing evaluations. Apply can resume after
 an interruption. A correction removes any stored version it cannot update, so
 rerunning coverage also checks whether a previous version needs reevaluation.
 After coverage reaches zero and Nutrition verifies the results, set
-`SAP_ASSESSMENT_VISIBLE=true`. Disable visibility to restore legacy reads.
+`SAP_ASSESSMENT_VISIBLE_RULESET` to the new version. The legacy
+`SAP_ASSESSMENT_VISIBLE` flag follows the write target when no explicit
+published version is set. Clear both visibility settings to restore legacy
+reads.
 
-Export the same reviewed version for Mobile from a backend source checkout.
+Each manifest is bound to a fingerprint when results are stored. Use a new
+version for any change to the manifest or if results predate fingerprinting. See
+[ADR 0030](adr/0030-versioned-anthropometric-assessments.md).
+
+Export the reviewed reference for Mobile from a backend source checkout. The
+command bundles the tables with checksums and expected results for offline
+evaluation. It needs no database or measurement records.
 
 ```bash
 poetry run python -m scripts.export_anthropometry_reference --ruleset-version VERSION --output reference.json

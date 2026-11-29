@@ -1,6 +1,8 @@
 from collections.abc import AsyncIterator
 from uuid import UUID
 
+from fastapi.encoders import jsonable_encoder
+
 from app.core.interfaces.unit_of_work import IUnitOfWork
 from app.domain.measurement import (
     EvolutionOrder,
@@ -11,16 +13,18 @@ from app.domain.measurement import (
 )
 from app.domain.pagination import PaginatedResult
 from app.domain.subject_detail import EvolutionPointDomain, SubjectEvolutionDomain
-from app.domain.user import UserActor
+from app.domain.subject_event import EventPayload, SubjectEventType
+from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
     EmptyUpdateRequestError,
     MeasurementNotFoundError,
+    NotResourceOwnerError,
+    RoleNotAllowedError,
     SubjectNotFoundError,
     UniqueConstraintError,
 )
 from app.models.subjects.subject import Subject
-from app.reference_data.anthropometry import evaluate_alerts
-from app.reference_data.sap_reference import configured_ruleset, visible_ruleset
+from app.reference_data.sap_reference import visible_ruleset
 from app.schemas.measurements.measurement_schema import (
     MeasurementCorrectionRequest,
     MeasurementRequest,
@@ -32,7 +36,7 @@ from app.services.measurements.assessment_projection import (
     begin_assessment_read,
     resolve_assessment_filters,
 )
-from app.services.measurements.assessment_service import persist_assessments
+from app.services.measurements.assessment_service import refresh_measurement_evaluation
 from app.utils.db import achunked
 
 _ASSESSMENT_BATCH_SIZE = 500
@@ -61,6 +65,7 @@ class MeasurementService:
         if ruleset is None:
             measurement = await self.uow.measurement_repo.get_by_id(measurement_id)
             return MeasurementDomain.from_db(measurement) if measurement else None
+        await self.uow.measurement_assessment_repo.verify_ruleset(ruleset)
         stored = await self.uow.measurement_repo.get_by_id_with_assessments(
             measurement_id, ruleset.version
         )
@@ -114,18 +119,10 @@ class MeasurementService:
                     return raced, False
             raise
 
-        raw_alerts = evaluate_alerts(
-            bmi=bmi,
-            sex=subject.sex,
-            birth_date=subject.birth_date,
-            measured_at=data.measured_at,
+        assessments = await refresh_measurement_evaluation(
+            self.uow, measurement, subject, created=True
         )
-        if raw_alerts:
-            measurement.alerts = await self.uow.measurement_alert_repo.create_bulk(
-                measurement.id, raw_alerts
-            )
-
-        result = await self._persist_and_project(measurement, subject)
+        result = MeasurementDomain.from_db(measurement, assessments)
         await self.uow.commit()
         return result, True
 
@@ -140,6 +137,14 @@ class MeasurementService:
         measurement = await self.uow.measurement_repo.get_by_id(measurement_id)
         if measurement is None:
             raise MeasurementNotFoundError(str(measurement_id))
+        actor_id = UUID(str(actor.user_id))
+        if actor.role == UserRole.ANALYST:
+            raise RoleNotAllowedError()
+        if (
+            actor.role == UserRole.FIELD_WORKER
+            and measurement.responsible_id != actor_id
+        ):
+            raise NotResourceOwnerError()
         await check_establishment_access(self.uow, actor, measurement.establishment_id)
         subject = await self._lock_subject_or_raise(measurement.subject_id)
         measurement = await self.uow.measurement_repo.get_current_by_id(measurement_id)
@@ -150,28 +155,31 @@ class MeasurementService:
             fields.get("weight_kg", measurement.weight_kg)
             / (fields.get("height_cm", measurement.height_cm) / 100) ** 2
         )
+        before = jsonable_encoder(
+            {
+                "measurement_id": measurement.id,
+                **{f: getattr(measurement, f) for f in fields},
+            }
+        )
         measurement = await self.uow.measurement_repo.update(measurement, fields)
-        await refresh_legacy_alerts(self.uow, measurement, subject)
-        result = await self._persist_and_project(measurement, subject, corrected=True)
+        assessments = await refresh_measurement_evaluation(
+            self.uow, measurement, subject
+        )
+        after = jsonable_encoder(
+            {
+                "measurement_id": measurement.id,
+                **{f: getattr(measurement, f) for f in fields},
+            }
+        )
+        await self.uow.subject_event_repo.append(
+            subject_id=subject.id,
+            actor_id=actor_id,
+            event_type=SubjectEventType.MEASUREMENT_CORRECTED,
+            payload=EventPayload(before=before, after=after),
+        )
+        result = MeasurementDomain.from_db(measurement, assessments)
         await self.uow.commit()
         return result
-
-    async def _persist_and_project(
-        self, measurement, subject, *, corrected: bool = False
-    ) -> MeasurementDomain:
-        ruleset = configured_ruleset()
-        if corrected:
-            await self.uow.measurement_assessment_repo.invalidate_other_versions(
-                [measurement.id], ruleset.version if ruleset is not None else None
-            )
-        assessments = (
-            await persist_assessments(self.uow, measurement, subject, ruleset)
-            if ruleset is not None
-            else None
-        )
-        return MeasurementDomain.from_db(
-            measurement, assessments if visible_ruleset() is not None else None
-        )
 
     async def list_measurements(
         self,
@@ -261,16 +269,3 @@ class MeasurementService:
                 for m in measurements
             ],
         )
-
-
-async def refresh_legacy_alerts(
-    uow: IUnitOfWork, measurement, subject: Subject
-) -> None:
-    """Update the legacy projection for corrected measurements."""
-    alerts = evaluate_alerts(
-        bmi=measurement.bmi,
-        sex=subject.sex,
-        birth_date=subject.birth_date,
-        measured_at=measurement.measured_at,
-    )
-    await uow.measurement_alert_repo.replace_for_measurement(measurement, alerts)

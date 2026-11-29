@@ -184,10 +184,15 @@ class EstablishmentSubjectsQuery:
         EstablishmentSubjectSortOrder.MEASURED_AT_DESC
     )
 
+    indicator: Annotated[Indicator | None, Query()] = None
+    classification: Annotated[str | None, Query(min_length=1, max_length=64)] = None
+
     def to_domain(self) -> EstablishmentSubjectListingParams:
         return EstablishmentSubjectListingParams(
             search=self.search,
             sort_order=self.sort_order,
+            indicator=self.indicator,
+            classification=self.classification,
         )
 
 

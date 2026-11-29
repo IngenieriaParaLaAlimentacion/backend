@@ -14,6 +14,7 @@ SUBJECT_PAGE_SIZE = 100
 async def backfill(ruleset: SapRuleset, *, apply: bool) -> int:
     """Report coverage and optionally fill missing assessments."""
     async with UnitOfWork() as uow:
+        await uow.measurement_assessment_repo.verify_ruleset(ruleset)
         missing = await uow.measurement_assessment_repo.count_missing(ruleset.version)
     print(f"ruleset={ruleset.version} missing_before={missing} apply={apply}")
     if not apply:

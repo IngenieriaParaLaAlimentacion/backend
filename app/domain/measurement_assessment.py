@@ -16,6 +16,25 @@ class Indicator(StrEnum):
     ADULT_BMI = "adult_bmi"
 
 
+INDICATOR_LABELS = {
+    Indicator.LENGTH_FOR_AGE: "Longitud para la edad",
+    Indicator.WEIGHT_FOR_AGE: "Peso para la edad",
+    Indicator.BMI_FOR_AGE: "IMC para la edad",
+    Indicator.HEIGHT_FOR_AGE: "Talla para la edad",
+    Indicator.ADULT_BMI: "IMC adulto",
+}
+
+CLASSIFICATION_LABELS = {
+    "low": "Bajo",
+    "high": "Alto",
+    "normal": "Normal",
+    "underweight": "Bajo peso",
+    "severe_underweight": "Bajo peso severo",
+    "overweight": "Sobrepeso",
+    "obese": "Obesidad",
+}
+
+
 class AssessmentStatus(StrEnum):
     """Whether an indicator applies and could be assessed."""
 
@@ -32,7 +51,7 @@ class StatureMethod(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
-class AssessmentAlert:
+class AssessmentAlertDomain:
     """An alert produced by an individual indicator."""
 
     severity: "AlertSeverity"
@@ -40,7 +59,7 @@ class AssessmentAlert:
 
 
 @dataclass(frozen=True, slots=True)
-class Assessment:
+class AssessmentDomain:
     """The outcome for one indicator under a versioned reference."""
 
     indicator: Indicator
@@ -48,4 +67,4 @@ class Assessment:
     classification: str | None = None
     z_score: float | None = None
     reference_version: str | None = None
-    alert: AssessmentAlert | None = None
+    alert: AssessmentAlertDomain | None = None

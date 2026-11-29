@@ -4,19 +4,27 @@ from typing import TypeVar
 from uuid import UUID
 
 from app.core.interfaces.unit_of_work import IUnitOfWork
+from app.domain.establishment_dashboard import EstablishmentSubjectListingParams
 from app.domain.measurement import MeasurementListingParams
-from app.domain.measurement_assessment import Assessment, Indicator
+from app.domain.measurement_assessment import AssessmentDomain, Indicator
 from app.domain.subject import SubjectListingParams
 from app.exceptions.domain_exceptions import FilterNotApplicableError
 from app.reference_data.sap_reference import visible_ruleset
 
-ListingParams = TypeVar("ListingParams", MeasurementListingParams, SubjectListingParams)
+ListingParams = TypeVar(
+    "ListingParams",
+    MeasurementListingParams,
+    SubjectListingParams,
+    EstablishmentSubjectListingParams,
+)
 
 
 async def begin_assessment_read(uow: IUnitOfWork) -> None:
     """Keep the raw measurements and exposed assessments on one snapshot."""
-    if visible_ruleset() is not None:
+    ruleset = visible_ruleset()
+    if ruleset is not None:
         await uow.begin_consistent_read()
+        await uow.measurement_assessment_repo.verify_ruleset(ruleset)
 
 
 def assessment_filter_options() -> dict[Indicator, tuple[str, ...]] | None:
@@ -49,7 +57,7 @@ def resolve_assessment_filters(params: ListingParams) -> ListingParams:
 
 async def assessments_by_id(
     uow: IUnitOfWork, ids: Iterable[UUID]
-) -> dict[UUID, tuple[Assessment, ...]]:
+) -> dict[UUID, tuple[AssessmentDomain, ...]]:
     """Load the assessments from the active read version in one query."""
     ruleset = visible_ruleset()
     if ruleset is None:

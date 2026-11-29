@@ -16,9 +16,10 @@ from app.domain.establishment import EstablishmentDomain
 from app.domain.establishment_dashboard import EstablishmentSubjectItemDomain
 from app.domain.food_stock import FoodStockItemDomain
 from app.domain.measurement import MeasurementBase, MeasurementListItemDomain
-from app.domain.measurement_assessment import AssessmentStatus, Indicator
+from app.domain.measurement_assessment import INDICATOR_LABELS, AssessmentStatus
 from app.domain.subject_detail import SubjectDetailDomain
 from app.domain.survey import SurveyListItemDomain
+from app.reference_data.sap_reference import classification_label
 from app.services.exporters.csv.csv_exporter import CsvColumn, CsvExporter
 from app.services.exporters.csv.formatters import (
     format_age,
@@ -122,13 +123,6 @@ ESTABLISHMENT_SUBJECT_COLUMNS: tuple[CsvColumn[EstablishmentSubjectItemDomain], 
 )
 
 _Row = TypeVar("_Row")
-_INDICATOR_LABELS = {
-    Indicator.LENGTH_FOR_AGE: "Longitud para la edad",
-    Indicator.WEIGHT_FOR_AGE: "Peso para la edad",
-    Indicator.BMI_FOR_AGE: "IMC para la edad",
-    Indicator.HEIGHT_FOR_AGE: "Talla para la edad",
-    Indicator.ADULT_BMI: "IMC adulto",
-}
 _ASSESSMENT_STATUS_LABELS = {
     AssessmentStatus.EVALUATED: "Evaluado",
     AssessmentStatus.INSUFFICIENT_DATA: "Sin datos suficientes",
@@ -140,7 +134,7 @@ def _assessment_columns(
     get_measurement: Callable[[_Row], MeasurementBase | None],
 ) -> tuple[CsvColumn[_Row], ...]:
     columns = []
-    for indicator, label in _INDICATOR_LABELS.items():
+    for indicator, label in INDICATOR_LABELS.items():
 
         def assessment(row, indicator=indicator):
             measurement = get_measurement(row)
@@ -168,7 +162,9 @@ def _assessment_columns(
                 CsvColumn(
                     f"{label} · Clasificación",
                     lambda row, find=assessment: (
-                        (value.classification or "") if (value := find(row)) else ""
+                        classification_label(value.indicator, value.classification)
+                        if (value := find(row)) and value.classification is not None
+                        else ""
                     ),
                 ),
                 CsvColumn(

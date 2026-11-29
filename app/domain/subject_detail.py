@@ -15,7 +15,7 @@ from app.domain.measurement import (
     SubjectRefDomain,
     status_from_alerts,
 )
-from app.domain.measurement_assessment import Assessment
+from app.domain.measurement_assessment import AssessmentDomain
 from app.domain.subject import SubjectDomain
 
 
@@ -36,7 +36,10 @@ class SubjectDetailDomain(SubjectDomain):
 
     @classmethod
     def build(
-        cls, subject, measurement, assessments: tuple[Assessment, ...] | None = None
+        cls,
+        subject,
+        measurement,
+        assessments: tuple[AssessmentDomain, ...] | None = None,
     ) -> "SubjectDetailDomain":
         """Combine an ORM Subject with its latest ORM Measurement, if any."""
         base = vars(SubjectDomain.from_db(subject))
@@ -59,7 +62,7 @@ class EvolutionPointDomain(MeasurementBase):
 
     @classmethod
     def from_db(
-        cls, obj, assessments: tuple[Assessment, ...] | None = None
+        cls, obj, assessments: tuple[AssessmentDomain, ...] | None = None
     ) -> "EvolutionPointDomain":
         """Build a point from a measurement and its selected assessments."""
         return cls(id=obj.id, **cls._base_kwargs(obj, assessments))

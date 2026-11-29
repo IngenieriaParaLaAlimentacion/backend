@@ -5,8 +5,8 @@ from uuid import UUID
 from app.core.interfaces.unit_of_work import IUnitOfWork
 from app.domain.establishment import EstablishmentDomain
 from app.domain.establishment_dashboard import (
-    AssessmentDistributionEntry,
-    AssessmentSummary,
+    AssessmentDistributionEntryDomain,
+    AssessmentSummaryDomain,
     EstablishmentAlertStatusDomain,
     EstablishmentDashboardDomain,
     EstablishmentFieldWorkerItemDomain,
@@ -15,7 +15,7 @@ from app.domain.establishment_dashboard import (
     EstablishmentMetricsDomain,
     EstablishmentSubjectItemDomain,
     EstablishmentSubjectListingParams,
-    IndicatorDistribution,
+    IndicatorDistributionDomain,
     StatusDistributionEntryDomain,
 )
 from app.domain.measurement import (
@@ -26,7 +26,7 @@ from app.domain.measurement import (
     NutritionalStatus,
     status_from_alerts,
 )
-from app.domain.measurement_assessment import Assessment, Indicator
+from app.domain.measurement_assessment import AssessmentDomain, Indicator
 from app.domain.pagination import PaginatedResult
 from app.domain.user import UserActor
 from app.reference_data.sap_reference import visible_ruleset
@@ -35,6 +35,7 @@ from app.services.exporters.csv.csv_exporter import CsvExporter
 from app.services.measurements.assessment_projection import (
     assessments_by_id,
     begin_assessment_read,
+    resolve_assessment_filters,
 )
 from app.utils.dates import completed_months_between
 from app.utils.db import achunked
@@ -130,7 +131,7 @@ class EstablishmentDashboardService:
     def _build_subject_item(
         measurement,
         measurement_count: int,
-        assessments: tuple[Assessment, ...] | None = None,
+        assessments: tuple[AssessmentDomain, ...] | None = None,
     ) -> EstablishmentSubjectItemDomain:
         """Build a listing item from a subject's latest measurement."""
         subject = measurement.subject
@@ -153,7 +154,7 @@ class EstablishmentDashboardService:
 
     async def _assessment_summary(
         self, establishment_id: UUID
-    ) -> AssessmentSummary | None:
+    ) -> AssessmentSummaryDomain | None:
         ruleset = visible_ruleset()
         if ruleset is None:
             return None
@@ -171,14 +172,16 @@ class EstablishmentDashboardService:
         indicators = []
         for indicator in Indicator:
             groups = counts[indicator]
+            labels = ruleset.classification_labels(indicator)
             evaluated = sum(groups.values())
             indicators.append(
-                IndicatorDistribution(
+                IndicatorDistributionDomain(
                     indicator=indicator,
                     evaluated_count=evaluated,
                     distribution=[
-                        AssessmentDistributionEntry(
+                        AssessmentDistributionEntryDomain(
                             classification=classification,
+                            classification_label=labels[classification],
                             count=count,
                             percentage=round(count * 100 / evaluated, 2),
                         )
@@ -186,7 +189,8 @@ class EstablishmentDashboardService:
                     ],
                 )
             )
-        return AssessmentSummary(
+        return AssessmentSummaryDomain(
+            total_evaluated=total,
             at_risk_count=at_risk,
             at_risk_percentage=round(at_risk * 100 / total, 2) if total else None,
             indicators=indicators,
@@ -306,7 +310,7 @@ class EstablishmentDashboardService:
             establishment_id=establishment_id,
             limit=page_size,
             offset=offset,
-            params=params,
+            params=resolve_assessment_filters(params),
         )
 
         assessments = await assessments_by_id(
@@ -338,7 +342,7 @@ class EstablishmentDashboardService:
         over the whole result set rather than one page.
         """
         source = self.uow.establishment_dashboard_repo.stream_for_export(
-            establishment_id=establishment_id, params=params
+            establishment_id=establishment_id, params=resolve_assessment_filters(params)
         )
         return exporter.stream(self._stream_subject_items(source, assessment_fields))
 
@@ -379,7 +383,7 @@ class EstablishmentDashboardService:
             establishment_id
         )
         total = await self.uow.establishment_dashboard_repo.count_for_export(
-            establishment_id=establishment_id, params=params
+            establishment_id=establishment_id, params=resolve_assessment_filters(params)
         )
         return establishment.name, total
 

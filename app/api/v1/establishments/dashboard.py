@@ -21,6 +21,10 @@ from app.schemas.establishments.establishment_dashboard_schema import (
     EstablishmentFieldWorkerListItem,
     EstablishmentSubjectListItem,
 )
+from app.schemas.measurements.measurement_schema import (
+    AssessmentFiltersResponse,
+    AssessmentPaginatedResponse,
+)
 from app.schemas.pagination import PaginatedResponse
 from app.services.establishments.establishment_dashboard_service import (
     EstablishmentDashboardService,
@@ -29,6 +33,7 @@ from app.services.exporters.csv.columns import (
     ESTABLISHMENT_SUBJECT_ASSESSMENT_EXPORTER,
     ESTABLISHMENT_SUBJECT_EXPORTER,
 )
+from app.services.measurements.assessment_projection import assessment_filter_options
 
 router = APIRouter(prefix="/establishments")
 
@@ -67,7 +72,7 @@ async def get_establishment_dashboard(
 
 @router.get(
     "/{establishment_id}/subjects",
-    response_model=PaginatedResponse[EstablishmentSubjectListItem],
+    response_model=AssessmentPaginatedResponse[EstablishmentSubjectListItem],
     status_code=status.HTTP_200_OK,
     summary="List the subjects attending an establishment",
     description=(
@@ -91,14 +96,17 @@ async def list_establishment_subjects(
     service: EstablishmentDashboardService = Depends(
         get_establishment_dashboard_service
     ),
-) -> PaginatedResponse[EstablishmentSubjectListItem]:
+) -> AssessmentPaginatedResponse[EstablishmentSubjectListItem]:
     result = await service.list_establishment_subjects(
         establishment_id=establishment_id,
         page=paginated.page,
         page_size=paginated.page_size,
         params=query.to_domain(),
     )
-    return PaginatedResponse[EstablishmentSubjectListItem](
+    return AssessmentPaginatedResponse[EstablishmentSubjectListItem](
+        assessment_filters=AssessmentFiltersResponse.for_options(
+            assessment_filter_options()
+        ),
         items=[EstablishmentSubjectListItem.model_validate(i) for i in result.items],
         total=result.total,
         page=result.page,

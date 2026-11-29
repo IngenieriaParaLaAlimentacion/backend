@@ -23,6 +23,9 @@ from app.repositories.establishments.constants import (
     AGE_MONTHS,
     SUBJECT_SORT_CLAUSES,
 )
+from app.repositories.measurements.measurement_assessment_repository import (
+    evaluated_assessment,
+)
 from app.repositories.subjects.subject_repository import subject_search_condition
 from app.utils.db import ilike_condition
 
@@ -278,7 +281,7 @@ class EstablishmentDashboardRepository:
             .cte("evaluated")
         )
         totals = select(
-            select(func.count()).select_from(latest).scalar_subquery().label("total"),
+            func.count(distinct(evaluated.c.id)).label("total"),
             func.count(distinct(evaluated.c.id))
             .filter(evaluated.c.alert_severity.is_not(None))
             .label("at_risk_count"),
@@ -352,6 +355,16 @@ class EstablishmentDashboardRepository:
         if condition is not None:
             base_query = base_query.where(condition)
             count_query = count_query.where(condition)
+
+        if params.indicator is not None and params.ruleset_version is not None:
+            assessment_match = evaluated_assessment(
+                Measurement.id,
+                ruleset_version=params.ruleset_version,
+                indicator=params.indicator,
+                classification=params.classification,
+            )
+            base_query = base_query.where(assessment_match)
+            count_query = count_query.where(assessment_match)
 
         order_by = SUBJECT_SORT_CLAUSES[params.sort_order]
         return base_query.order_by(order_by, asc(Subject.id)), count_query

@@ -1,13 +1,45 @@
+from calendar import monthrange
 from collections import defaultdict
+from datetime import date
 from functools import cached_property, lru_cache
+from hashlib import sha256
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
 from app.domain.measurement import AlertSeverity, AlertType
-from app.domain.measurement_assessment import Indicator, StatureMethod
+from app.domain.measurement_assessment import (
+    CLASSIFICATION_LABELS,
+    Indicator,
+    StatureMethod,
+)
 from app.domain.subject import Sex
+
+LMS_TAIL_LIMIT = 3
+MAX_POSTURE_OFFSET_CM = 1
+
+
+@lru_cache(maxsize=64)
+def _elapsed_day_bounds(months: int) -> tuple[int, int]:
+    """Find earliest and latest days to reach an age over a Gregorian cycle."""
+    cycles, remaining = divmod(months, 400 * 12)
+    earliest, latest = float("inf"), 0
+    for year in range(2000, 2400):
+        for month in range(1, 13):
+            end_year, end_month = divmod(month - 1 + remaining, 12)
+            end_year += year
+            end_month += 1
+            days = (date(end_year, end_month, 1) - date(year, month, 1)).days
+            # A birth day absent from the target month reaches the age on
+            # the first of the following month.
+            overflow = (
+                monthrange(year, month)[1] - 1 - monthrange(end_year, end_month)[1]
+            )
+            earliest = min(earliest, days - max(0, overflow))
+            latest = max(latest, days)
+    return int(earliest) + cycles * 146097, latest + cycles * 146097
+
 
 _RULESET_ROOT = Path(__file__).parent / "sap"
 RulesetVersion = Annotated[
@@ -35,6 +67,7 @@ class ScoreBand(_ReferenceModel):
     include_upper: bool
     classification: str = Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=64)
     severity: AlertSeverity | None
+    label: str | None = Field(default=None, min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def validate_bounds(self):
@@ -103,8 +136,15 @@ class IndicatorReference(_ReferenceModel):
         }.get(self.indicator)
         if self.stature_method != required_method:
             raise ValueError("reference uses an invalid stature method")
-        if self.alternate_method_offset_cm is not None and required_method is None:
-            raise ValueError("only stature references can specify a posture offset")
+        offset = self.alternate_method_offset_cm
+        if offset is not None:
+            if required_method is None:
+                raise ValueError("only stature references can specify a posture offset")
+            signed_offset = (
+                offset if required_method == StatureMethod.RECUMBENT else -offset
+            )
+            if not 0 < signed_offset <= MAX_POSTURE_OFFSET_CM:
+                raise ValueError("invalid sign or magnitude for posture offset")
 
         if self.age_unit == "days":
             if (
@@ -114,6 +154,10 @@ class IndicatorReference(_ReferenceModel):
             ):
                 raise ValueError("daily references require an ordered source day range")
             first_age, last_age = self.first_day, self.last_day
+            earliest, _ = _elapsed_day_bounds(self.first_month)
+            _, next_month_latest = _elapsed_day_bounds(self.last_month + 1)
+            if first_age > earliest or last_age < next_month_latest - 1:
+                raise ValueError("daily reference does not cover its month range")
         else:
             if self.first_day is not None or self.last_day is not None:
                 raise ValueError("only daily references can specify a source day range")
@@ -129,7 +173,7 @@ class IndicatorReference(_ReferenceModel):
                 raise ValueError("reference rows do not cover the declared age range")
 
         if self.formula == "lms_extended" and any(
-            3 * abs(row.lmbda) * row.sigma >= 1 for row in self.rows
+            LMS_TAIL_LIMIT * abs(row.lmbda) * row.sigma >= 1 for row in self.rows
         ):
             raise ValueError("extended LMS requires finite values at ±3 SD")
         if self.bands[0].lower is not None or self.bands[-1].upper is not None:
@@ -187,6 +231,27 @@ class SapRuleset(_ReferenceModel):
                 raise ValueError(f"reference age ranges do not cover {indicator}")
         return self
 
+    @cached_property
+    def fingerprint(self) -> str:
+        """Hash the validated manifest, independent of JSON whitespace."""
+        return sha256(self.model_dump_json(by_alias=True).encode()).hexdigest()
+
+    def classification_labels(self, indicator: Indicator) -> dict[str, str]:
+        """Return Spanish display labels keyed by the stable filter codes."""
+        labels = {
+            code: CLASSIFICATION_LABELS.get(code, code.replace("_", " ").capitalize())
+            for code in self.classifications(indicator)
+        }
+        labels.update(
+            {
+                band.classification: band.label
+                for reference in self.references_by_indicator.get(indicator, ())
+                for band in reference.bands
+                if band.label is not None
+            }
+        )
+        return labels
+
     def reference_for(
         self, indicator: Indicator, months: int
     ) -> IndicatorReference | None:
@@ -237,4 +302,27 @@ def visible_ruleset() -> SapRuleset | None:
     """Return the version exposed to API consumers."""
     from app.config.settings import settings
 
+    version = settings.sap_assessment_visible_ruleset
+    if version:
+        return load_ruleset(version)
     return configured_ruleset() if settings.sap_assessment_visible else None
+
+
+def active_write_rulesets() -> tuple[SapRuleset, ...]:
+    """Maintain both the public and the next ruleset during a transition."""
+    target, public = configured_ruleset(), visible_ruleset()
+    if target is None:
+        return (public,) if public is not None else ()
+    if public is None or public.version == target.version:
+        return (target,)
+    return (target, public)
+
+
+def classification_label(indicator: Indicator, code: str) -> str:
+    """Resolve display text for a visible assessment classification."""
+    ruleset = visible_ruleset()
+    if ruleset is not None:
+        label = ruleset.classification_labels(indicator).get(code)
+        if label is not None:
+            return label
+    return CLASSIFICATION_LABELS.get(code, code.replace("_", " ").capitalize())

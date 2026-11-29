@@ -42,9 +42,7 @@ def indexed(data, ruleset):
 
 def test_measurement_date_and_missing_posture(data, ruleset):
     results = indexed(data, ruleset)
-    assert (
-        results[Indicator.LENGTH_FOR_AGE].status == AssessmentStatus.INSUFFICIENT_DATA
-    )
+    assert results[Indicator.LENGTH_FOR_AGE].status == AssessmentStatus.EVALUATED
     assert results[Indicator.LENGTH_FOR_AGE].alert is None
     assert results[Indicator.WEIGHT_FOR_AGE].classification == "low"
     assert results[Indicator.WEIGHT_FOR_AGE].z_score == -2.5
@@ -143,3 +141,55 @@ def test_export_is_repeatable_and_contains_expected_results(ruleset, tmp_path):
         for case in payload["cases"]
         for assessment in case["assessments"]
     )
+
+
+@pytest.mark.parametrize(
+    ("formula", "weight", "expected"),
+    [
+        ("lms", 14.641, 4.0),
+        ("lms_extended", 15.125, 4.5),
+        ("lms_extended", 6.3861758077, -4.5),
+    ],
+)
+def test_daily_reference_and_lms_tails(data, ruleset, formula, weight, expected):
+    raw = ruleset.model_dump(mode="json", by_alias=True)
+    table = raw["references"][1]
+    table.update(
+        age_unit="days",
+        first_day=0,
+        last_day=730,
+        formula=formula,
+        rows=[
+            {
+                "sex": sex,
+                "age": day,
+                "lambda": 0.0,
+                "median": 10 if day == 1 else 11,
+                "sigma": 0.09531017980432486,
+            }
+            for sex in Sex
+            for day in range(731)
+        ],
+    )
+    daily = SapRuleset.model_validate(raw)
+    reading = replace(
+        data, measured_at=datetime(2024, 6, 11, 12, tzinfo=UTC), weight_kg=weight
+    )
+    estimate = indexed(reading, daily)[Indicator.WEIGHT_FOR_AGE]
+    assert estimate.z_score == pytest.approx(expected, abs=0.002)
+
+
+def test_daily_reference_rejects_declared_range_with_only_eleven_days(ruleset):
+    raw = ruleset.model_dump(mode="json", by_alias=True)
+    table = raw["references"][1]
+    table.update(age_unit="days", first_day=0, last_day=10)
+    with pytest.raises(ValidationError, match="does not cover its month range"):
+        SapRuleset.model_validate(raw)
+
+
+@pytest.mark.parametrize("index,offset", [(0, -0.7), (0, 50), (3, 0.7)])
+def test_reference_rejects_invalid_posture_offset(ruleset, index, offset):
+    raw = ruleset.model_dump(mode="json", by_alias=True)
+    raw["references"][index]["alternate_method_offset_cm"] = offset
+    with pytest.raises(ValidationError, match="invalid sign or magnitude"):
+        SapRuleset.model_validate(raw)

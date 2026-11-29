@@ -1,11 +1,12 @@
 import math
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 
 from app.core.interfaces.unit_of_work import IUnitOfWork
 from app.domain.measurement_assessment import (
-    Assessment,
-    AssessmentAlert,
+    INDICATOR_LABELS,
+    AssessmentAlertDomain,
+    AssessmentDomain,
     AssessmentStatus,
     Indicator,
     StatureMethod,
@@ -13,13 +14,20 @@ from app.domain.measurement_assessment import (
 from app.domain.subject import Sex
 from app.models.measurements.measurement import Measurement
 from app.models.subjects.subject import Subject
-from app.reference_data.anthropometry import LAMBDA_ZERO_TOLERANCE, _adult_alerts
+from app.reference_data.anthropometry import (
+    LAMBDA_ZERO_TOLERANCE,
+    _adult_alerts,
+    evaluate_alerts,
+)
 from app.reference_data.sap_reference import (
+    LMS_TAIL_LIMIT,
     IndicatorReference,
     ReferenceRow,
     SapRuleset,
+    active_write_rulesets,
+    visible_ruleset,
 )
-from app.utils.dates import ARGENTINA_TZ, completed_months_between
+from app.utils.dates import argentina_calendar_day, completed_months_between
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,15 +67,15 @@ def _z_score(value: float, row: ReferenceRow, reference: IndicatorReference) -> 
     else:
         score = math.expm1(row.lmbda * ratio_log) / (row.lmbda * row.sigma)
 
-    if reference.formula != "lms_extended" or -3 <= score <= 3:
+    if reference.formula != "lms_extended" or abs(score) <= LMS_TAIL_LIMIT:
         return score
 
-    if score > 3:
-        bound = _reference_value(row, 3)
-        return 3 + (value - bound) / (bound - _reference_value(row, 2))
-
-    bound = _reference_value(row, -3)
-    return -3 + (value - bound) / (_reference_value(row, -2) - bound)
+    # Extend linearly using the distance between the last two SD curves.
+    boundary_score = math.copysign(LMS_TAIL_LIMIT, score)
+    inner_score = math.copysign(LMS_TAIL_LIMIT - 1, score)
+    boundary = _reference_value(row, boundary_score)
+    step = abs(boundary - _reference_value(row, inner_score))
+    return boundary_score + (value - boundary) / step
 
 
 def _indicator_value(
@@ -77,12 +85,8 @@ def _indicator_value(
         return data.weight_kg
     if reference.indicator == Indicator.BMI_FOR_AGE:
         return data.bmi
-    if data.stature_method == reference.stature_method:
+    if data.stature_method in (None, reference.stature_method):
         return data.height_cm
-    if data.stature_method is None:
-        if reference.indicator == Indicator.HEIGHT_FOR_AGE:
-            return data.height_cm
-        return None
     offset = reference.alternate_method_offset_cm
     return None if offset is None else data.height_cm + offset
 
@@ -93,11 +97,11 @@ def _evaluate_pediatric(
     measured_day: date,
     months: int,
     ruleset: SapRuleset,
-) -> Assessment:
+) -> AssessmentDomain:
     reference = ruleset.reference_for(indicator, months)
     if reference is None:
-        return Assessment(indicator, AssessmentStatus.INSUFFICIENT_DATA)
-    missing = Assessment(
+        return AssessmentDomain(indicator, AssessmentStatus.INSUFFICIENT_DATA)
+    missing = AssessmentDomain(
         indicator,
         AssessmentStatus.INSUFFICIENT_DATA,
         reference_version=reference.reference_version,
@@ -118,32 +122,34 @@ def _evaluate_pediatric(
     if not math.isfinite(score):
         return missing
     band = next(band for band in reference.bands if band.contains(score))
-    return Assessment(
+    return AssessmentDomain(
         indicator,
         AssessmentStatus.EVALUATED,
         classification=band.classification,
         z_score=score,
         reference_version=reference.reference_version,
         alert=(
-            AssessmentAlert(band.severity, f"{indicator.value}: Z {score:.2f}")
+            AssessmentAlertDomain(
+                band.severity, f"{INDICATOR_LABELS[indicator]}: Z {score:.2f}"
+            )
             if band.severity is not None
             else None
         ),
     )
 
 
-def _evaluate_adult(data: AssessmentInput) -> Assessment:
+def _evaluate_adult(data: AssessmentInput) -> AssessmentDomain:
     indicator = Indicator.ADULT_BMI
     if data.height_cm <= 0 or not math.isfinite(data.bmi) or data.bmi <= 0:
-        return Assessment(indicator, AssessmentStatus.INSUFFICIENT_DATA)
+        return AssessmentDomain(indicator, AssessmentStatus.INSUFFICIENT_DATA)
     alerts = _adult_alerts(data.bmi)
     classification = "normal"
     alert = None
     if alerts:
         alert_type, severity, detail = alerts[0]
         classification = alert_type.value
-        alert = AssessmentAlert(severity, detail)
-    return Assessment(
+        alert = AssessmentAlertDomain(severity, detail)
+    return AssessmentDomain(
         indicator,
         AssessmentStatus.EVALUATED,
         classification=classification,
@@ -154,15 +160,12 @@ def _evaluate_adult(data: AssessmentInput) -> Assessment:
 
 def evaluate_measurement(
     data: AssessmentInput, ruleset: SapRuleset
-) -> tuple[Assessment, ...]:
+) -> tuple[AssessmentDomain, ...]:
     """Evaluate each indicator against the selected reference version."""
-    measured_at = data.measured_at
-    if measured_at.tzinfo is None:
-        measured_at = measured_at.replace(tzinfo=UTC)
-    measured_day = measured_at.astimezone(ARGENTINA_TZ).date()
+    measured_day = argentina_calendar_day(data.measured_at)
     if measured_day < data.birth_date:
         return tuple(
-            Assessment(indicator, AssessmentStatus.INSUFFICIENT_DATA)
+            AssessmentDomain(indicator, AssessmentStatus.INSUFFICIENT_DATA)
             for indicator in Indicator
         )
     months = completed_months_between(data.birth_date, measured_day)
@@ -176,7 +179,7 @@ def evaluate_measurement(
     results = []
     for indicator in Indicator:
         if indicator not in applicable:
-            result = Assessment(indicator, AssessmentStatus.NOT_APPLICABLE)
+            result = AssessmentDomain(indicator, AssessmentStatus.NOT_APPLICABLE)
         elif indicator == Indicator.ADULT_BMI:
             result = _evaluate_adult(data)
         else:
@@ -190,7 +193,7 @@ async def persist_assessments(
     measurement: Measurement,
     subject: Subject,
     ruleset: SapRuleset,
-) -> tuple[Assessment, ...]:
+) -> tuple[AssessmentDomain, ...]:
     """Upsert the complete result in the caller's measurement transaction."""
     data = AssessmentInput(
         sex=Sex(subject.sex),
@@ -201,7 +204,43 @@ async def persist_assessments(
         stature_method=measurement.stature_method,
     )
     results = evaluate_measurement(data, ruleset)
+    await uow.measurement_assessment_repo.bind_ruleset(ruleset)
     await uow.measurement_assessment_repo.upsert(
         measurement.id, ruleset.version, results
     )
     return results
+
+
+async def refresh_measurement_evaluation(
+    uow: IUnitOfWork,
+    measurement: Measurement,
+    subject: Subject,
+    *,
+    created: bool = False,
+) -> tuple[AssessmentDomain, ...] | None:
+    """Refresh the clinical assessment and the compatibility alert fields."""
+    alerts = evaluate_alerts(
+        bmi=measurement.bmi,
+        sex=subject.sex,
+        birth_date=subject.birth_date,
+        measured_at=measurement.measured_at,
+    )
+    if not created:
+        await uow.measurement_alert_repo.replace_for_measurement(measurement, alerts)
+    elif alerts:
+        measurement.alerts = await uow.measurement_alert_repo.create_bulk(
+            measurement.id, alerts
+        )
+
+    public = visible_ruleset()
+    result = None
+    rulesets = sorted(active_write_rulesets(), key=lambda ruleset: ruleset.version)
+    if not created:
+        await uow.measurement_assessment_repo.invalidate_other_versions(
+            [measurement.id], [ruleset.version for ruleset in rulesets]
+        )
+    for ruleset in rulesets:
+        assessments = await persist_assessments(uow, measurement, subject, ruleset)
+        if public is not None and ruleset.version == public.version:
+            result = assessments
+    return result

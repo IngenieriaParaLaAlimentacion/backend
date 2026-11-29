@@ -124,7 +124,7 @@ async def test_create_replay_and_correct_assessments(
     assert current["weight_kg"] == 9
     assert current["height_cm"] == initial["height_cm"]
     assert current["responsible_id"] == initial["responsible_id"]
-    assert _assessments(current)["length_for_age"]["status"] == "insufficient_data"
+    assert _assessments(current)["length_for_age"]["status"] == "evaluated"
     assert _assessments(current)["weight_for_age"]["classification"] == "normal"
 
     evolved = await client.get(
@@ -200,9 +200,13 @@ async def test_latest_scope_filter_distribution_and_export(
         second,
         db_establishment.id,
         weight_kg=10,
+        height_cm=70,
         stature_method=None,
     )
     assert other_local.status_code == 201, other_local.text
+    unevaluated = await _subject(client, headers, dni=30000003, birth_date="2025-06-02")
+    before_birth = await _measurement(client, headers, unevaluated, db_establishment.id)
+    assert before_birth.status_code == 201, before_birth.text
 
     async with AsyncSessionLocal() as session:
         other = Establishment(
@@ -246,10 +250,11 @@ async def test_latest_scope_filter_distribution_and_export(
     )
     assert dashboard.status_code == 200, dashboard.text
     summary = dashboard.json()["assessment_summary"]
+    assert summary["total_evaluated"] == 2
     assert summary["at_risk_count"] == 1
     assert summary["at_risk_percentage"] == 50
     indicators = {entry["indicator"]: entry for entry in summary["indicators"]}
-    assert indicators["length_for_age"]["evaluated_count"] == 1
+    assert indicators["length_for_age"]["evaluated_count"] == 2
     assert indicators["weight_for_age"]["evaluated_count"] == 2
     assert indicators["bmi_for_age"]["distribution"] == []
 
@@ -277,10 +282,20 @@ async def test_latest_scope_filter_distribution_and_export(
         f"{roster_url}/export", headers=headers, params={"assessment_fields": True}
     )
     _, roster_rows = _csv(roster_export)
-    assert {row["Longitud para la edad · Estado"] for row in roster_rows} == {
-        "Evaluado",
-        "Sin datos suficientes",
+    assert {row["Longitud para la edad · Clasificación"] for row in roster_rows} == {
+        "Bajo",
+        "Normal",
+        "",
     }
+    filtered_roster = await client.get(roster_url, headers=headers, params=filters)
+    assert filtered_roster.status_code == 200, filtered_roster.text
+    assert [item["id"] for item in filtered_roster.json()["items"]] == [first]
+    filtered_export = await client.get(
+        f"{roster_url}/export",
+        headers=headers,
+        params={**filters, "assessment_fields": True},
+    )
+    assert len(_csv(filtered_export)[1]) == 1
 
     subject_export = await client.get(
         f"{SUBJECTS_URL}/export",
@@ -289,7 +304,7 @@ async def test_latest_scope_filter_distribution_and_export(
     )
     _, subject_rows = _csv(subject_export)
     assert len(subject_rows) == 1
-    assert subject_rows[0]["IMC para la edad · Clasificación"] == "normal"
+    assert subject_rows[0]["IMC para la edad · Clasificación"] == "Normal"
 
 
 async def test_inactive_assessments_keep_legacy_results_and_reject_filters(
@@ -357,3 +372,117 @@ async def test_listing_keeps_raw_values_and_result_on_the_same_snapshot(
     updated = after.json()["items"][0]
     assert updated["weight_kg"] == 9
     assert _assessments(updated)["weight_for_age"]["classification"] == "normal"
+
+
+async def test_correction_rebuilds_alerts_and_records_clinical_audit(
+    client, db_establishment, make_user_with_role
+):
+    from app.db.unit_of_work import UnitOfWork
+    from app.domain.subject_event import SubjectEventType
+
+    headers, actor = await make_user_with_role(UserRole.ADMIN)
+    subject_id = await _subject(client, headers, birth_date="2000-06-10")
+    created = await _measurement(
+        client,
+        headers,
+        subject_id,
+        db_establishment.id,
+        measured_at="2019-07-09T23:00:00-03:00",
+        weight_kg=25.5,
+        height_cm=100,
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["alerts"] == []
+    measurement_url = f"{MEASUREMENTS_URL}/{created.json()['id']}"
+    same_day = await client.patch(
+        measurement_url, headers=headers, json={"weight_kg": 25.5}
+    )
+    assert same_day.status_code == 200, same_day.text
+    assert same_day.json()["alerts"] == []
+    corrected = await client.patch(
+        measurement_url, headers=headers, json={"weight_kg": 31}
+    )
+    assert corrected.status_code == 200, corrected.text
+    assert [alert["alert_type"] for alert in corrected.json()["alerts"]] == [
+        "overweight"
+    ]
+
+    async with UnitOfWork() as uow:
+        from uuid import UUID
+
+        events, _ = await uow.subject_event_repo.get_history(UUID(subject_id))
+    event = next(
+        event
+        for event in events
+        if event.event_type == SubjectEventType.MEASUREMENT_CORRECTED
+    )
+    assert event.actor_id == actor
+    assert event.occurred_at is not None
+    assert event.payload["before"]["weight_kg"] == 25.5
+    assert event.payload["after"]["weight_kg"] == 31
+    assert event.payload["after"]["measurement_id"] == created.json()["id"]
+
+
+async def test_field_worker_can_correct_only_own_measurement_with_access(
+    client, db_establishment, make_user_with_role, make_field_worker_with_access
+):
+    admin, _ = await make_user_with_role(UserRole.ADMIN)
+    owner, owner_id = await make_field_worker_with_access(db_establishment.id)
+    other, _ = await make_field_worker_with_access(db_establishment.id)
+    subject_id = await _subject(client, admin)
+    created = await _measurement(client, owner, subject_id, db_establishment.id)
+    assert created.status_code == 201, created.text
+    url = f"{MEASUREMENTS_URL}/{created.json()['id']}"
+    denied = await client.patch(url, headers=other, json={"weight_kg": 9})
+    assert denied.status_code == 403
+    assert denied.json()["type"].endswith("/not-resource-owner")
+    corrected = await client.patch(url, headers=owner, json={"weight_kg": 9})
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()["responsible_id"] == str(owner_id)
+
+
+async def test_write_target_and_published_sap_version_can_differ(
+    client, db_establishment, make_user_with_role, monkeypatch
+):
+    from app.db.unit_of_work import UnitOfWork
+    from scripts.backfill_measurement_assessments import backfill
+
+    old = synthetic_sap_ruleset()
+    manifest = old.model_dump(mode="json", by_alias=True)
+    manifest["version"] = "synthetic-next"
+    manifest["references"][1]["reference_version"] = "synthetic-next-table"
+    new = type(old).model_validate(manifest)
+    versions = {old.version: old, new.version: new}
+    monkeypatch.setattr(sap_reference, "load_ruleset", versions.__getitem__)
+    monkeypatch.setattr(settings, "sap_assessment_ruleset", old.version)
+    monkeypatch.setattr(settings, "sap_assessment_visible_ruleset", old.version)
+
+    headers, _ = await make_user_with_role(UserRole.ADMIN)
+    subject_id = await _subject(client, headers)
+    historical = await _measurement(client, headers, subject_id, db_establishment.id)
+    assert historical.status_code == 201, historical.text
+
+    monkeypatch.setattr(settings, "sap_assessment_ruleset", new.version)
+    created = await _measurement(client, headers, subject_id, db_establishment.id)
+    assert created.status_code == 201, created.text
+    url = f"{MEASUREMENTS_URL}/{created.json()['id']}"
+    corrected = await client.patch(url, headers=headers, json={"weight_kg": 9})
+    assert corrected.status_code == 200, corrected.text
+    public = _assessments(corrected.json())["weight_for_age"]
+    assert public["reference_version"] == "synthetic-table"
+    assert public["z_score"] == -1
+
+    async with UnitOfWork() as uow:
+        assert await uow.measurement_assessment_repo.count_missing(new.version) == 1
+    assert await backfill(new, apply=True) == 0
+    monkeypatch.setattr(settings, "sap_assessment_visible_ruleset", new.version)
+    response = await client.get(MEASUREMENTS_URL, headers=headers)
+    assert response.status_code == 200, response.text
+    readings = {
+        item["id"]: _assessments(item)["weight_for_age"]
+        for item in response.json()["items"]
+    }
+    assert (
+        readings[historical.json()["id"]]["reference_version"] == "synthetic-next-table"
+    )
+    assert readings[created.json()["id"]]["z_score"] == -1

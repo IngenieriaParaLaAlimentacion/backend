@@ -189,7 +189,7 @@ class TestRegisterPersistence:
 
         raw_alerts = [(AlertType.OVERWEIGHT, AlertSeverity.MEDIUM, "detail")]
         with patch(
-            "app.services.measurements.measurement_service.evaluate_alerts",
+            "app.services.measurements.assessment_service.evaluate_alerts",
             return_value=raw_alerts,
         ):
             await MeasurementService(uow).register(valid_request, admin_actor)
@@ -206,7 +206,7 @@ class TestRegisterPersistence:
         uow = make_uow(subject=subject, measurement=measurement)
 
         with patch(
-            "app.services.measurements.measurement_service.evaluate_alerts",
+            "app.services.measurements.assessment_service.evaluate_alerts",
             return_value=[],
         ):
             await MeasurementService(uow).register(valid_request, admin_actor)

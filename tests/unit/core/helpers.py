@@ -49,6 +49,7 @@ class SnapshotLogExporter(LogRecordExporter):
 # masked in `rules.py` or listed here on purpose.
 NON_SENSITIVE_COLUMNS = frozenset(
     {
+        "fingerprint",
         "alerttype",
         "amountper100g",
         "analysis",

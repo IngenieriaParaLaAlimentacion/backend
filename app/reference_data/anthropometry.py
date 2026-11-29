@@ -4,7 +4,7 @@ from datetime import date, datetime
 from app.domain.measurement import AlertSeverity, AlertType
 from app.domain.subject import Sex
 from app.reference_data.who_bmi_for_age import WHO_BMI_LMS
-from app.utils.dates import completed_months_between
+from app.utils.dates import argentina_calendar_day, completed_months_between
 
 # The LMS z-score formula divides by L, which is undefined at L=0. WHO's LMS
 # method defines a separate log-based formula for that case. L is a fitted
@@ -134,7 +134,7 @@ def evaluate_alerts(
     Returns an empty list when no nutritional risk is detected or when
     WHO reference data is unavailable for the subject's age.
     """
-    months = completed_months_between(birth_date, measured_at.date())
+    months = completed_months_between(birth_date, argentina_calendar_day(measured_at))
     if months <= MAX_CHILD_AGE_MONTHS:
         return _child_alerts(bmi, sex, months)
     return _adult_alerts(bmi)

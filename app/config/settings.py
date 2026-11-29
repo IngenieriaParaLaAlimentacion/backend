@@ -143,6 +143,7 @@ class Settings(BaseSettings):
 
     # Anthropometric evaluations use an explicitly installed reference version.
     sap_assessment_ruleset: str | None = None
+    sap_assessment_visible_ruleset: str | None = None
     sap_assessment_visible: bool = False
 
     # Stale-establishment notifications
@@ -246,14 +247,22 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def verify_sap_ruleset(self) -> "Settings":
         """Reject configuration that exposes a missing assessment version."""
-        if not self.sap_assessment_ruleset:
-            self.sap_assessment_ruleset = None
-            if self.sap_assessment_visible:
-                raise ValueError("Visible SAP assessments require a ruleset")
-            return self
+        self.sap_assessment_ruleset = self.sap_assessment_ruleset or None
+        self.sap_assessment_visible_ruleset = (
+            self.sap_assessment_visible_ruleset or None
+        )
+        if self.sap_assessment_visible and not (
+            self.sap_assessment_ruleset or self.sap_assessment_visible_ruleset
+        ):
+            raise ValueError("Visible SAP assessments require a ruleset")
         from app.reference_data.sap_reference import load_ruleset
 
-        load_ruleset(self.sap_assessment_ruleset)
+        for version in (
+            self.sap_assessment_ruleset,
+            self.sap_assessment_visible_ruleset,
+        ):
+            if version is not None:
+                load_ruleset(version)
         return self
 
     @model_validator(mode="after")

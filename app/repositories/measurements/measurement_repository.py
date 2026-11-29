@@ -11,7 +11,7 @@ from app.domain.measurement import (
     EvolutionOrder,
     MeasurementListingParams,
 )
-from app.domain.measurement_assessment import Assessment, Indicator
+from app.domain.measurement_assessment import AssessmentDomain, Indicator
 from app.exceptions.domain_exceptions import UniqueConstraintError
 from app.models.establishments.establishment import Establishment
 from app.models.measurements.measurement import Measurement
@@ -51,7 +51,7 @@ class MeasurementRepository:
 
     async def get_by_id_with_assessments(
         self, measurement_id: UUID, ruleset_version: str
-    ) -> tuple[Measurement, tuple[Assessment, ...] | None] | None:
+    ) -> tuple[Measurement, tuple[AssessmentDomain, ...] | None] | None:
         """Load the raw values, legacy alerts, and active assessments together."""
         result = await self.db.execute(
             select(Measurement)

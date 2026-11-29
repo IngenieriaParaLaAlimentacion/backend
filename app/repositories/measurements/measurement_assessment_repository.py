@@ -8,26 +8,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.measurement import AlertSeverity
 from app.domain.measurement_assessment import (
-    Assessment,
-    AssessmentAlert,
+    AssessmentAlertDomain,
+    AssessmentDomain,
     AssessmentStatus,
     Indicator,
 )
 from app.models.measurements.measurement import Measurement
-from app.models.measurements.measurement_assessment import MeasurementAssessment
+from app.models.measurements.measurement_assessment import (
+    MeasurementAssessment,
+    MeasurementRuleset,
+)
 from app.models.subjects.subject import Subject
+from app.reference_data.sap_reference import SapRuleset
 
 
-def assessment_from_row(row: MeasurementAssessment) -> Assessment:
+def assessment_from_row(row: MeasurementAssessment) -> AssessmentDomain:
     """Convert a persisted assessment to a domain result."""
-    return Assessment(
+    return AssessmentDomain(
         indicator=Indicator(row.indicator),
         status=AssessmentStatus(row.status),
         classification=row.classification,
         z_score=row.z_score,
         reference_version=row.reference_version,
         alert=(
-            AssessmentAlert(AlertSeverity(row.alert_severity), row.alert_detail)
+            AssessmentAlertDomain(AlertSeverity(row.alert_severity), row.alert_detail)
             if row.alert_severity is not None
             else None
         ),
@@ -67,7 +71,7 @@ class MeasurementAssessmentRepository:
         self.db = db
 
     async def invalidate_other_versions(
-        self, measurement_ids: Sequence[UUID], keep_version: str | None
+        self, measurement_ids: Sequence[UUID], keep_versions: Sequence[str]
     ) -> None:
         """Remove results based on measurement inputs that have changed."""
         if not measurement_ids:
@@ -75,15 +79,38 @@ class MeasurementAssessmentRepository:
         stmt = delete(MeasurementAssessment).where(
             MeasurementAssessment.measurement_id.in_(measurement_ids)
         )
-        if keep_version is not None:
-            stmt = stmt.where(MeasurementAssessment.ruleset_version != keep_version)
+        if keep_versions:
+            stmt = stmt.where(
+                MeasurementAssessment.ruleset_version.not_in(keep_versions)
+            )
         await self.db.execute(stmt)
+
+    async def verify_ruleset(self, ruleset: SapRuleset) -> None:
+        """Reject changes to the manifest after a version has been used."""
+        stored = await self.db.scalar(
+            select(MeasurementRuleset.fingerprint).where(
+                MeasurementRuleset.version == ruleset.version
+            )
+        )
+        if stored is not None and stored != ruleset.fingerprint:
+            raise ValueError(
+                f"SAP ruleset {ruleset.version!r} changed; use a new version"
+            )
+
+    async def bind_ruleset(self, ruleset: SapRuleset) -> None:
+        """Register the version fingerprint and compare it after concurrent inserts."""
+        await self.db.execute(
+            insert(MeasurementRuleset)
+            .values(version=ruleset.version, fingerprint=ruleset.fingerprint)
+            .on_conflict_do_nothing(index_elements=[MeasurementRuleset.version])
+        )
+        await self.verify_ruleset(ruleset)
 
     async def upsert(
         self,
         measurement_id: UUID,
         ruleset_version: str,
-        assessments: Sequence[Assessment],
+        assessments: Sequence[AssessmentDomain],
     ) -> None:
         """Store the supplied outcomes in the current transaction."""
         values = [
@@ -120,7 +147,7 @@ class MeasurementAssessmentRepository:
 
     async def list_for_measurements(
         self, ids: Sequence[UUID], version: str
-    ) -> dict[UUID, tuple[Assessment, ...]]:
+    ) -> dict[UUID, tuple[AssessmentDomain, ...]]:
         """Load results for a batch of measurements at one version."""
         if not ids:
             return {}

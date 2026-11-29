@@ -5,6 +5,15 @@ from sqlalchemy.orm import relationship
 from ..base import Base
 
 
+class MeasurementRuleset(Base):
+    """Immutable fingerprint registered for each persisted ruleset version."""
+
+    __tablename__ = "measurement_rulesets"
+
+    version = sa.Column(sa.String(128), primary_key=True)
+    fingerprint = sa.Column(sa.String(64), nullable=False)
+
+
 class MeasurementAssessment(Base):
     """Stored indicator outcome for a measurement and ruleset version."""
 

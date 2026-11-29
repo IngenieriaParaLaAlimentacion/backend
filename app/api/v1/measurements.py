@@ -11,7 +11,6 @@ from app.api.v1.params import (
 )
 from app.core.dependencies import (
     get_measurement_service,
-    require_admin,
     require_admin_or_analyst,
     require_any,
 )
@@ -83,7 +82,7 @@ async def upload_measurement(
 async def correct_measurement(
     measurement_id: UUID,
     data: MeasurementCorrectionRequest,
-    actor: UserActor = Depends(require_admin),
+    actor: UserActor = Depends(require_any),
     service: MeasurementService = Depends(get_measurement_service),
 ) -> MeasurementResponse:
     """Correct stored values and return the recomputed assessment."""
