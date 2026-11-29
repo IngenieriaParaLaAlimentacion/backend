@@ -25,7 +25,7 @@ from app.utils.dates import ARGENTINA_TZ, today_in_argentina
 class PlatformAdminService:
     """Administration of the platform's external services."""
 
-    def __init__(self, uow: IUnitOfWork, llm: ILlmClient | None = None) -> None:
+    def __init__(self, uow: IUnitOfWork, llm: ILlmClient) -> None:
         self.uow = uow
         self.llm = llm
 
@@ -96,11 +96,9 @@ class PlatformAdminService:
         """Return the spending and limit of the AI provider key.
 
         Raises:
-            AiUnavailableError: the key is not configured or the provider did
-                not answer.
+            AiUnavailableError: the provider did not answer or the key is not
+                configured.
         """
-        if self.llm is None:
-            raise AiUnavailableError()
         try:
             return await self.llm.key_usage()
         except LlmUnavailableError as exc:
