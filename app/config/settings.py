@@ -110,6 +110,8 @@ class Settings(BaseSettings):
     storage_access_key_id: Optional[str] = None
     storage_secret_access_key: Optional[str] = None
     storage_region: str = "auto"
+    # Size of the storage plan, which the admin panel reports usage against.
+    storage_limit_bytes: int = Field(default=10 * 1024**3, gt=0)
 
     # LLM: use the explicitly configured OpenRouter models for each workload.
     openrouter_api_key: SecretStr | None = None

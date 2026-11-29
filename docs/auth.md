@@ -185,7 +185,7 @@ The rule lives in `AdminService` and uses the same role table as the role change
 
 The backend assumes a single instance; see the ADR for what changes if that stops being true.
 
-### AI administration
+### Platform administration
 
 Admins can turn the AI features (receipt photo proposal, recipe proposals and the
 monthly nutrition report summary) off without a redeploy. The switches live in the
@@ -215,6 +215,22 @@ Admins and superadmins can also follow what the AI costs:
 - `GET /api/v1/admin/ai/key`: what the OpenRouter key has spent and its limit, asked of
   OpenRouter on each request. Nothing is stored. It answers `503 ai/unavailable` when
   the key is not configured or OpenRouter does not answer.
+
+Admins and superadmins can also manage the receipt photos in the R2 bucket. The bucket is
+the source of truth: sizes and upload dates come from listing it, so photos whose intake
+was never saved are counted and cleaned too.
+
+- `GET /api/v1/admin/storage`: photos and bytes, in total and per establishment, against
+  `STORAGE_LIMIT_BYTES` (10 GB by default).
+- `GET /api/v1/admin/storage/cleanup-preview`: what a cleanup with the same filter
+  (`uploaded_before`, `establishment_id`) would delete. Nothing is deleted.
+- `POST /api/v1/admin/storage/cleanup`: deletes the photos the filter covers and keeps
+  their intakes with `photo_key = null`. An admin must give at least one filter; only the
+  superadmin may give none, which deletes every photo. Photos are detached from their
+  intakes and committed before they are deleted, so a failed delete leaves files that the
+  next cleanup removes, never intakes pointing at a missing file.
+
+Both answer `503 storage/unavailable` when the bucket cannot be reached.
 
 ---
 

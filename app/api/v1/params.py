@@ -36,6 +36,7 @@ from app.domain.nutrition_report import (
     NutritionReportListingParams,
     NutritionReportSortOrder,
 )
+from app.domain.storage import PhotoCleanupFilter
 from app.domain.subject import Sex, SubjectListingParams, SubjectSortOrder
 from app.domain.survey import (
     NAME_MAX,
@@ -471,3 +472,20 @@ class AiUsageQuery:
     def validate(self) -> None:
         """Raise InvalidDateRangeError if the date bounds are inverted."""
         _validate_date_range(self.date_from, self.date_to, "date")
+
+
+@dataclass
+class PhotoCleanupQuery:
+    uploaded_before: Annotated[
+        date | None,
+        Query(description="Only photos uploaded before this day (Argentina time)."),
+    ] = None
+    establishment_id: Annotated[
+        UUID | None, Query(description="Only photos of this establishment.")
+    ] = None
+
+    def to_domain(self) -> PhotoCleanupFilter:
+        return PhotoCleanupFilter(
+            uploaded_before=self.uploaded_before,
+            establishment_id=self.establishment_id,
+        )

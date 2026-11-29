@@ -40,6 +40,7 @@ from app.services.nutrition_reports.nutrition_report_service import (
     NutritionReportService,
 )
 from app.services.platform_admin_service import PlatformAdminService
+from app.services.storage_admin_service import StorageAdminService
 from app.services.subjects.subject_service import SubjectService
 from app.services.surveys.survey_response_service import SurveyResponseService
 from app.services.surveys.survey_service import SurveyService
@@ -151,6 +152,12 @@ async def get_platform_admin_service(
     client."""
     async with UnitOfWork() as uow:
         yield PlatformAdminService(uow, llm_client)
+
+
+async def get_storage_admin_service() -> AsyncGenerator[StorageAdminService, None]:
+    """Provide a StorageAdminService backed by a fresh UnitOfWork and R2."""
+    async with UnitOfWork() as uow:
+        yield StorageAdminService(uow, R2ObjectStorage())
 
 
 async def get_receipt_intake_service(

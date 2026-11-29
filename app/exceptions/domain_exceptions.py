@@ -1340,6 +1340,19 @@ class AiUnavailableError(BaseError):
         )
 
 
+class StorageUnavailableError(BaseError):
+    """Raised when external storage cannot be listed or changed."""
+
+    error_type = "storage/unavailable"
+    status = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    def __init__(self):
+        super().__init__(
+            "Storage unavailable",
+            "File storage is not reachable right now. Try again later.",
+        )
+
+
 class NutritionReportMonthNotOverError(UnprocessableEntityError):
     """Raised when a nutrition report is requested for a month that has not ended.
 

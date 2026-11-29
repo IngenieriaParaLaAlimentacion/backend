@@ -332,3 +332,22 @@ def _subject_body(**overrides):
         "is_indigenous": False,
         **overrides,
     }
+
+
+@pytest_asyncio.fixture
+async def other_establishment():
+    """A second real establishment, next to ``db_establishment``."""
+    async with db_module.AsyncSessionLocal() as session:
+        establishment = Establishment(
+            name="Comedor Otro",
+            formatted_address="Otra calle 456",
+            latitude=-34.6,
+            longitude=-58.4,
+            place_id="place-test-002",
+            city="Rosario",
+            province="Santa Fe",
+        )
+        session.add(establishment)
+        await session.commit()
+        await session.refresh(establishment)
+        return establishment

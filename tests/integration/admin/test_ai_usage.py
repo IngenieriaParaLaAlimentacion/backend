@@ -11,7 +11,6 @@ from app.core.dependencies import get_llm_client
 from app.core.interfaces.llm_client import ILlmClient
 from app.domain.ai import AiFeature, LlmKeyUsage
 from app.domain.user import UserRole
-from app.models.establishments.establishment import Establishment
 from app.models.platform import AiUsageRecord
 from app.services.llm.ai_usage_recorder import AiUsageRecorder
 from app.services.llm.openrouter_llm_client import OpenRouterLlmClient
@@ -44,26 +43,6 @@ async def _record(establishment_id, feature, cost, *, at=None, tokens=(100, 20))
             )
         )
         await session.commit()
-
-
-@pytest_asyncio.fixture
-async def other_establishment():
-    from app.db.database import AsyncSessionLocal
-
-    async with AsyncSessionLocal() as session:
-        establishment = Establishment(
-            name="Comedor Otro",
-            formatted_address="Otra calle 456",
-            latitude=-34.6,
-            longitude=-58.4,
-            place_id="place-test-002",
-            city="Rosario",
-            province="Santa Fe",
-        )
-        session.add(establishment)
-        await session.commit()
-        await session.refresh(establishment)
-        return establishment
 
 
 @pytest_asyncio.fixture

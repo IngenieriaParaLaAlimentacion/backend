@@ -12,7 +12,7 @@ from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.object_storage import IObjectStorage
 from app.core.interfaces.unit_of_work import IUnitOfWork
 from app.domain.ai import AiFeature, AiUsageContext
-from app.domain.food_intake import FoodIntakeDomain
+from app.domain.food_intake import RECEIPT_PHOTO_PREFIX, FoodIntakeDomain
 from app.domain.printed_quantity import parse_printed_quantity
 from app.domain.unit_conversion import ConversionFactors, prefill_from_printed
 from app.domain.user import UserActor
@@ -195,7 +195,7 @@ class ReceiptIntakeService:
         a rejected proposal) never collides with the earlier attempt.
         """
         extension = content_type.split("/", 1)[-1]
-        return f"food-intake-receipts/{establishment_id}/{uuid.uuid4()}.{extension}"
+        return f"{RECEIPT_PHOTO_PREFIX}{establishment_id}/{uuid.uuid4()}.{extension}"
 
     async def propose_from_photo(
         self,
