@@ -61,7 +61,8 @@ async def preview_storage_cleanup(
     summary="Clean up storage",
     description="Deletes from the bucket the receipt photos the filter covers; "
     "with no filter, every photo. Their food intakes are kept, with no photo. "
-    "Accessible by admins only.",
+    "Photos uploaded in the last 15 minutes are never deleted, nor counted by the "
+    "preview. Accessible by admins only.",
     responses={**AUTH_RESPONSES, **_STORAGE_UNAVAILABLE},
 )
 async def clean_up_storage(

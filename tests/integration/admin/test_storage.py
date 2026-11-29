@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.domain.user import UserRole
 from app.models.food_intakes.food_intake import FoodIntake
+from app.services import storage_admin_service
 from app.utils.dates import today_in_argentina
 
 STORAGE_URL = "/api/v1/admin/storage"
@@ -43,6 +44,12 @@ async def _photo_keys() -> dict[str, str | None]:
     async with AsyncSessionLocal() as session:
         result = await session.execute(select(FoodIntake.id, FoodIntake.photo_key))
         return {str(intake_id): key for intake_id, key in result.all()}
+
+
+@pytest.fixture(autouse=True)
+def no_grace_window(monkeypatch):
+    """Photos here are uploaded right before the cleanup; count them anyway."""
+    monkeypatch.setattr(storage_admin_service, "_IN_PROGRESS_GRACE", timedelta(0))
 
 
 @pytest.fixture(autouse=True)

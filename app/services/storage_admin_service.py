@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import datetime, time
+from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 
 import structlog
@@ -20,6 +20,10 @@ from app.exceptions.domain_exceptions import ObjectStorageError, StorageUnavaila
 from app.utils.dates import ARGENTINA_TZ
 
 logger = structlog.get_logger()
+
+# Receipt confirmation saves the photo before it commits the intake that points
+# to it: a photo this recent may belong to an intake that is still being saved.
+_IN_PROGRESS_GRACE = timedelta(minutes=15)
 
 
 class StorageAdminService:
@@ -46,8 +50,12 @@ class StorageAdminService:
             raise StorageUnavailableError() from exc
 
     async def _select(self, cleanup_filter: PhotoCleanupFilter) -> list[StoredObject]:
-        """Return the receipt photos a cleanup with this filter covers."""
-        photos = await self._list_photos()
+        """Return the receipt photos a cleanup with this filter covers, leaving
+        out those uploaded in the last 15 minutes."""
+        settled_before = datetime.now(UTC) - _IN_PROGRESS_GRACE
+        photos = [
+            p for p in await self._list_photos() if p.last_modified < settled_before
+        ]
         if cleanup_filter.establishment_id is not None:
             photos = [
                 p
@@ -112,7 +120,7 @@ class StorageAdminService:
         self, cleanup_filter: PhotoCleanupFilter, actor: UserActor
     ) -> CleanupResult:
         """Delete the receipt photos this filter covers, keeping their intakes
-        without a photo.
+        without a photo. Photos uploaded in the last 15 minutes are never deleted.
 
         Raises:
             StorageUnavailableError: storage could not be listed or reached.

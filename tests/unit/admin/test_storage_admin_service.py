@@ -1,5 +1,5 @@
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -100,6 +100,19 @@ async def test_preview_and_cleanup_cover_the_same_photos(cleanup_filter, expecte
     )
     assert (result.photos, result.bytes) == (preview.photos, preview.bytes)
     uow.food_intake_repo.clear_photo_keys.assert_awaited_once_with(deleted)
+
+
+async def test_photos_uploaded_in_the_last_15_minutes_are_left_out():
+    now = datetime.now(timezone.utc)
+    settled = photo(COMEDOR, 100, now - timedelta(minutes=16))
+    recent = photo(COMEDOR, 300, now - timedelta(minutes=14))
+    service, _, storage = make_service([settled, recent])
+
+    preview = await service.preview_cleanup(PhotoCleanupFilter())
+    await service.cleanup(PhotoCleanupFilter(), ADMIN)
+
+    assert preview.photos == 1
+    storage.delete.assert_awaited_once_with([settled.key])
 
 
 async def test_photos_are_detached_and_committed_before_they_are_deleted():
