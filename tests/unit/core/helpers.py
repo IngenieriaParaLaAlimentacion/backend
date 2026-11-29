@@ -71,6 +71,7 @@ NON_SENSITIVE_COLUMNS = frozenset(
         "isrequired",
         "isrural",
         "kind",
+        "lastemailfailuretype",
         "latitude",
         "longitude",
         "matchtype",

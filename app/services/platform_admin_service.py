@@ -1,6 +1,7 @@
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from uuid import UUID
 
+from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.unit_of_work import IUnitOfWork
 from app.domain.ai import (
@@ -10,8 +11,10 @@ from app.domain.ai import (
     AiUsageReport,
     LlmKeyUsage,
 )
+from app.domain.mail import EmailStatus, SmtpCheck
 from app.domain.user import UserActor
 from app.exceptions.domain_exceptions import AiUnavailableError, LlmUnavailableError
+from app.services.email_service import check_smtp_connection
 from app.utils.dates import ARGENTINA_TZ, today_in_argentina
 
 
@@ -92,3 +95,23 @@ class PlatformAdminService:
             return await self.llm.key_usage()
         except LlmUnavailableError as exc:
             raise AiUnavailableError() from exc
+
+    async def get_email_status(self) -> EmailStatus:
+        """Return whether email delivery is enabled, a live check of the mail
+        server and the outcome of the last deliveries.
+
+        The mail server is checked only when delivery is enabled.
+        """
+        check = None
+        if settings.smtp_enabled:
+            error_type = await check_smtp_connection()
+            check = SmtpCheck(
+                reachable=error_type is None,
+                checked_at=datetime.now(UTC),
+                error_type=error_type,
+            )
+        return EmailStatus(
+            enabled=settings.smtp_enabled,
+            check=check,
+            last_delivery=await self.uow.platform_settings_repo.get_email_delivery(),
+        )

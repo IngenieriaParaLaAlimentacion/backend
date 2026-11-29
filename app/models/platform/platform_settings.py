@@ -5,6 +5,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     SmallInteger,
+    String,
     func,
     true,
 )
@@ -41,3 +42,8 @@ class PlatformSettings(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # Written by every email delivery; updated_at and updated_by stay with the
+    # admin switches.
+    last_email_success_at = Column(DateTime(timezone=True), nullable=True)
+    last_email_failure_at = Column(DateTime(timezone=True), nullable=True)
+    last_email_failure_type = Column(String, nullable=True)
