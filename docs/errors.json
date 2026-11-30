@@ -13,6 +13,12 @@
       "description": "Raised when inviting an address that already has a pending invitation."
     },
     {
+      "type": "/errors/ai/disabled",
+      "status": 403,
+      "exception": "AiDisabledError",
+      "description": "Raised when an AI feature is used while an admin has turned AI off."
+    },
+    {
       "type": "/errors/ai/quota-exhausted",
       "status": 429,
       "exception": "AiQuotaExhaustedError",
@@ -353,6 +359,12 @@
       "status": 503,
       "exception": "ServiceNotReadyError",
       "description": "Raised when a dependency the service needs to serve requests is down."
+    },
+    {
+      "type": "/errors/storage/unavailable",
+      "status": 503,
+      "exception": "StorageUnavailableError",
+      "description": "Raised when external storage cannot be listed or changed."
     },
     {
       "type": "/errors/subject-already-exists",

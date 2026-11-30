@@ -28,6 +28,7 @@ to the first list index), never its value.
 |---|---|---|---|
 | `/errors/account-pending-validation` | 403 | `PendingValidationError` | Exception raised when a user attempts to log in with a pending account. |
 | `/errors/admin/invite-already-pending` | 409 | `InvitePendingError` | Raised when inviting an address that already has a pending invitation. |
+| `/errors/ai/disabled` | 403 | `AiDisabledError` | Raised when an AI feature is used while an admin has turned AI off. |
 | `/errors/ai/quota-exhausted` | 429 | `AiQuotaExhaustedError` | Inference is temporarily blocked by a provider usage limit. |
 | `/errors/ai/unavailable` | 503 | `AiUnavailableError` | An eligible AI processing endpoint is currently unavailable. |
 | `/errors/auth/invalid-recovery-token` | 401 | `InvalidRecoveryTokenError` | Raised when a password recovery token is unusable. |
@@ -85,6 +86,7 @@ to the first list index), never its value.
 | `/errors/recipes/scale-too-small` | 409 | `RecipeScaleTooSmallError` | Scaling would round a required ingredient down to zero. |
 | `/errors/role-not-allowed` | 403 | `RoleNotAllowedError` | Raised when the actor's role is not permitted to perform the operation. |
 | `/errors/service-not-ready` | 503 | `ServiceNotReadyError` | Raised when a dependency the service needs to serve requests is down. |
+| `/errors/storage/unavailable` | 503 | `StorageUnavailableError` | Raised when external storage cannot be listed or changed. |
 | `/errors/subject-already-exists` | 409 | `SubjectAlreadyExistsError` | Exception raised when trying to register a subject with an existing DNI. |
 | `/errors/subject-not-found` | 404 | `SubjectNotFoundError` | Exception raised when a subject cannot be found. |
 | `/errors/survey-already-exists` | 409 | `SurveyAlreadyExistsError` | Exception raised when a survey name collides with an existing one. |

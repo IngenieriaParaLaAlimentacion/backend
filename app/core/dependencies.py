@@ -31,6 +31,7 @@ from app.services.food_intakes.receipt_intake_service import ReceiptIntakeServic
 from app.services.food_outflows.food_outflow_service import FoodOutflowService
 from app.services.food_stock.food_stock_service import FoodStockService
 from app.services.health_service import HealthService
+from app.services.llm.ai_usage_recorder import AiUsageRecorder
 from app.services.llm.openrouter_llm_client import OpenRouterLlmClient
 from app.services.measurements.measurement_service import MeasurementService
 from app.services.notifications.device_service import DeviceService
@@ -38,6 +39,8 @@ from app.services.nutrition.nutrition_service import NutritionService
 from app.services.nutrition_reports.nutrition_report_service import (
     NutritionReportService,
 )
+from app.services.platform_admin_service import PlatformAdminService
+from app.services.storage_admin_service import StorageAdminService
 from app.services.subjects.subject_service import SubjectService
 from app.services.surveys.survey_response_service import SurveyResponseService
 from app.services.surveys.survey_service import SurveyService
@@ -135,9 +138,26 @@ async def get_llm_client(request: Request) -> ILlmClient:
     if client is None:
         # No await between lookup and assignment: concurrent requests cannot
         # create two clients on the application event loop.
-        client = OpenRouterLlmClient(settings=settings)
+        client = OpenRouterLlmClient(
+            settings=settings, usage_recorder=AiUsageRecorder()
+        )
         request.app.state.llm_client = client
     return client
+
+
+async def get_platform_admin_service(
+    llm_client: ILlmClient = Depends(get_llm_client),
+) -> AsyncGenerator[PlatformAdminService, None]:
+    """Provide a PlatformAdminService backed by a fresh UnitOfWork and the AI
+    client."""
+    async with UnitOfWork() as uow:
+        yield PlatformAdminService(uow, llm_client)
+
+
+async def get_storage_admin_service() -> AsyncGenerator[StorageAdminService, None]:
+    """Provide a StorageAdminService backed by a fresh UnitOfWork and R2."""
+    async with UnitOfWork() as uow:
+        yield StorageAdminService(uow, R2ObjectStorage())
 
 
 async def get_receipt_intake_service(
@@ -252,6 +272,13 @@ async def get_optional_actor(
 
 async def require_admin(token: str | None = Depends(oauth2_scheme)) -> UserActor:
     return await _get_authenticated_actor(token, {UserRole.ADMIN, UserRole.SUPERADMIN})
+
+
+async def require_superadmin(
+    token: str | None = Depends(oauth2_scheme),
+) -> UserActor:
+    """Dependency that accepts only the superadmin role."""
+    return await _get_authenticated_actor(token, UserRole.SUPERADMIN)
 
 
 async def require_any(token: str | None = Depends(oauth2_scheme)) -> UserActor:

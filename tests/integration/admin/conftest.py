@@ -16,6 +16,16 @@ from app.models.auth.user import User
 from app.models.auth.user_establishment import UserEstablishment
 from app.models.establishments.establishment import Establishment
 from app.models.establishments.establishment_request import EstablishmentRequest
+from tests.integration.urls import (
+    ADMIN_AI_KEY_URL,
+    ADMIN_AI_URL,
+    ADMIN_AI_USAGE_URL,
+    ADMIN_ESTABLISHMENT_AI_URL,
+    ADMIN_MAIL_URL,
+    ADMIN_STORAGE_CLEANUP_URL,
+    ADMIN_STORAGE_PREVIEW_URL,
+    ADMIN_STORAGE_URL,
+)
 
 ADMIN_USERS_URL = "/api/v1/admin/users"
 ADMIN_USER_URL = "/api/v1/admin/users/{user_id}"
@@ -125,6 +135,52 @@ async def _make_unblock_user_request(client, *, headers=None):
     )
 
 
+async def _make_get_ai_status_request(client, *, headers=None):
+    return await client.get(ADMIN_AI_URL, headers=headers or {})
+
+
+async def _make_switch_global_ai_request(client, *, headers=None):
+    return await client.put(
+        ADMIN_AI_URL, json={"enabled": False}, headers=headers or {}
+    )
+
+
+async def _make_switch_establishment_ai_request(client, *, headers=None):
+    return await client.put(
+        ADMIN_ESTABLISHMENT_AI_URL.format(establishment_id=uuid.uuid4()),
+        json={"enabled": False},
+        headers=headers or {},
+    )
+
+
+async def _make_ai_usage_request(client, *, headers=None):
+    return await client.get(ADMIN_AI_USAGE_URL, headers=headers or {})
+
+
+async def _make_ai_key_request(client, *, headers=None):
+    return await client.get(ADMIN_AI_KEY_URL, headers=headers or {})
+
+
+async def _make_storage_usage_request(client, *, headers=None):
+    return await client.get(ADMIN_STORAGE_URL, headers=headers or {})
+
+
+async def _make_storage_preview_request(client, *, headers=None):
+    return await client.get(ADMIN_STORAGE_PREVIEW_URL, headers=headers or {})
+
+
+async def _make_storage_cleanup_request(client, *, headers=None):
+    return await client.post(
+        ADMIN_STORAGE_CLEANUP_URL,
+        json={"establishment_id": None},
+        headers=headers or {},
+    )
+
+
+async def _make_mail_status_request(client, *, headers=None):
+    return await client.get(ADMIN_MAIL_URL, headers=headers or {})
+
+
 @pytest.fixture(
     params=[
         pytest.param(_make_list_request, id="GET /admin/users"),
@@ -166,6 +222,20 @@ async def _make_unblock_user_request(client, *, headers=None):
             _make_reject_establishment_request_request,
             id="PATCH /admin/establishment-requests/{id}/reject",
         ),
+        pytest.param(_make_get_ai_status_request, id="GET /admin/ai"),
+        pytest.param(_make_switch_global_ai_request, id="PUT /admin/ai"),
+        pytest.param(
+            _make_switch_establishment_ai_request,
+            id="PUT /admin/establishments/{id}/ai",
+        ),
+        pytest.param(_make_ai_usage_request, id="GET /admin/ai/usage"),
+        pytest.param(_make_ai_key_request, id="GET /admin/ai/key"),
+        pytest.param(_make_storage_usage_request, id="GET /admin/storage"),
+        pytest.param(
+            _make_storage_preview_request, id="GET /admin/storage/cleanup-preview"
+        ),
+        pytest.param(_make_storage_cleanup_request, id="POST /admin/storage/cleanup"),
+        pytest.param(_make_mail_status_request, id="GET /admin/mail"),
     ]
 )
 def any_admin_request(request):
@@ -332,3 +402,22 @@ def _subject_body(**overrides):
         "is_indigenous": False,
         **overrides,
     }
+
+
+@pytest_asyncio.fixture
+async def other_establishment():
+    """A second real establishment, next to ``db_establishment``."""
+    async with db_module.AsyncSessionLocal() as session:
+        establishment = Establishment(
+            name="Comedor Otro",
+            formatted_address="Otra calle 456",
+            latitude=-34.6,
+            longitude=-58.4,
+            place_id="place-test-002",
+            city="Rosario",
+            province="Santa Fe",
+        )
+        session.add(establishment)
+        await session.commit()
+        await session.refresh(establishment)
+        return establishment

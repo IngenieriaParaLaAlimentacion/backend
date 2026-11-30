@@ -8,10 +8,12 @@ import pytest
 from structlog.testing import capture_logs
 
 from app.config.settings import settings
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.nutrition import MonthlyIntakeAnalysis
 from app.domain.nutrition_report import NutritionReportListingParams, SummaryStatus
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
+    AiDisabledError,
     EstablishmentAccessDeniedError,
     LlmClientError,
     LlmQuotaExhaustedError,
@@ -60,10 +62,13 @@ def named_food(food_id):
     return food
 
 
-def make_service(analysis=None, saved=None, llm_result=SUMMARY):
+def make_service(analysis=None, saved=None, llm_result=SUMMARY, ai_enabled=True):
     """A service over a mocked UoW holding ``saved``, a calculation returning
-    ``analysis`` and an AI answering ``llm_result`` (an exception is raised)."""
+    ``analysis`` and an AI answering ``llm_result`` (an exception is raised),
+    turned on or off for the platform by ``ai_enabled``."""
     uow = AsyncMock()
+    uow.platform_settings_repo.is_ai_enabled = AsyncMock(return_value=ai_enabled)
+    uow.establishment_repo.is_ai_enabled = AsyncMock(return_value=True)
     uow.nutrition_report_repo.get_by_month = AsyncMock(return_value=saved)
     uow.nutrition_report_repo.create = AsyncMock(side_effect=lambda report: report)
     uow.food_repo.get_by_ids = AsyncMock(
@@ -111,6 +116,9 @@ async def test_new_month_is_calculated_written_up_and_saved():
     assert report.summary == SUMMARY
     assert report.analysis["energy_kcal"] == analysis.indicators.energy_kcal
     llm.complete.assert_awaited_once()
+    assert llm.complete.await_args.kwargs["usage_context"] == AiUsageContext(
+        AiFeature.REPORT, ESTABLISHMENT_ID
+    )
     uow.nutrition_report_repo.create.assert_awaited_once_with(report)
     uow.commit.assert_awaited_once()
 
@@ -174,7 +182,11 @@ async def test_saved_report_is_returned_without_calculating_or_calling_the_ai():
 
 
 async def test_month_without_data_is_saved_without_calling_the_ai():
-    service, uow, _, llm = make_service(MonthlyIntakeAnalysis(has_data=False))
+    # AI turned off: a month without data needs no summary, so the switch must
+    # not block it.
+    service, uow, _, llm = make_service(
+        MonthlyIntakeAnalysis(has_data=False), ai_enabled=False
+    )
 
     report, created = await service.get_or_generate_report(
         ESTABLISHMENT_ID, "2026-09", ADMIN
@@ -373,6 +385,37 @@ async def test_unavailable_summary_stays_so_when_the_ai_fails_again():
 
     assert (report, created) == (saved, False)
     assert report.summary_status == SummaryStatus.UNAVAILABLE
+    uow.commit.assert_not_awaited()
+
+
+async def test_new_month_needing_a_summary_with_ai_turned_off_is_rejected():
+    analysis, _ = monthly_analysis()
+    service, uow, _, llm = make_service(analysis, ai_enabled=False)
+
+    with pytest.raises(AiDisabledError):
+        await service.get_or_generate_report(ESTABLISHMENT_ID, "2026-09", ADMIN)
+
+    llm.complete.assert_not_awaited()
+    uow.nutrition_report_repo.create.assert_not_awaited()
+    uow.commit.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [saved_report(SummaryStatus.UNAVAILABLE), saved_empty_report()],
+    ids=["unavailable_summary", "empty_month_now_with_data"],
+)
+async def test_saved_report_is_returned_unchanged_with_ai_turned_off(saved):
+    analysis, _ = monthly_analysis()
+    service, uow, _, llm = make_service(analysis, saved=saved, ai_enabled=False)
+
+    report, created = await service.get_or_generate_report(
+        ESTABLISHMENT_ID, "2026-09", ADMIN
+    )
+
+    assert (report, created) == (saved, False)
+    llm.complete.assert_not_awaited()
+    uow.nutrition_report_repo.update.assert_not_awaited()
     uow.commit.assert_not_awaited()
 
 

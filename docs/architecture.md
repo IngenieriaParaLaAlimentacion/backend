@@ -101,7 +101,9 @@ The platform's product modules are implemented by these code modules (one folder
 | Integration | Used by |
 |---|---|
 | OpenRouter structured/vision completions | Receipt extraction, recipe selection and writing, and report text |
-| Cloudflare R2 (object storage) | Receipt photos |
+| OpenRouter key endpoint | Key spending and limit for the admin panel |
+| Cloudflare R2 (object storage) | Receipt photos; usage and cleanup from the admin panel |
+| SMTP server | System emails; connection check and last delivery outcome for the admin panel |
 
 All external API calls are orchestrated by the services layer. Credentials are never exposed to clients.
 
@@ -111,8 +113,12 @@ does not prevent startup or non-inference operations. Select workload models
 through environment configuration. Hosting-provider restriction is optional;
 request price caps remain zero.
 
+Every billed OpenRouter attempt made with a usage context is recorded in
+`ai_usage_records` by `AiUsageRecorder` (`app/services/llm/ai_usage_recorder.py`), in a
+transaction of its own; a failure to record is logged and never fails the request.
+
 Services call centralized establishment-access helpers explicitly before scoped
-work. Routes parse and delegate, and do not duplicate those permission rules.
+work, and `check_ai_enabled` before any LLM call (see `docs/auth.md`, Platform administration). Routes parse and delegate, and do not duplicate those permission rules.
 
 ## Deployment
 

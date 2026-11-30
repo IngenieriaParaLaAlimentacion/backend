@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -12,6 +12,8 @@ from app.models.food_catalog.food import Food
 from app.models.food_intakes.food_intake import FoodIntake
 from app.models.food_intakes.food_intake_item import FoodIntakeItem
 from app.utils.db import insert_with_savepoint
+
+_PHOTO_KEY_CHUNK = 1000
 
 
 class FoodIntakeRepository:
@@ -38,6 +40,22 @@ class FoodIntakeRepository:
             value=intake.id,
             constraint="food_intakes_pkey",
         )
+
+    async def clear_photo_keys(self, keys: list[str]) -> int:
+        """Detach the photos under ``keys`` from their intakes, keeping the
+        intakes, and return how many intakes changed."""
+        cleared = 0
+        # In chunks: each key is one bind parameter, and asyncpg caps them.
+        for start in range(0, len(keys), _PHOTO_KEY_CHUNK):
+            chunk = keys[start : start + _PHOTO_KEY_CHUNK]
+            result = await self.db.execute(
+                update(FoodIntake)
+                .where(FoodIntake.photo_key.in_(chunk))
+                .values(photo_key=None)
+                .execution_options(synchronize_session=False)
+            )
+            cleared += result.rowcount
+        return cleared
 
     async def get_by_id(self, intake_id: UUID) -> FoodIntake | None:
         """Return an intake with its items, or None.

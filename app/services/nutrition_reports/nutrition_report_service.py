@@ -8,11 +8,13 @@ from pydantic import ValidationError
 from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.unit_of_work import IUnitOfWork
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.nutrition import MonthlyIntakeAnalysis, ReferenceProfile
 from app.domain.nutrition_report import NutritionReportListingParams, SummaryStatus
 from app.domain.pagination import PaginatedResult
 from app.domain.user import UserActor
 from app.exceptions.domain_exceptions import (
+    AiDisabledError,
     LlmClientError,
     LlmQuotaExhaustedError,
     LlmUnavailableError,
@@ -30,7 +32,7 @@ from app.schemas.nutrition_reports.nutrition_report_schema import (
     NutritionReportResponse,
     NutritionReportSummary,
 )
-from app.services.access import check_establishment_access
+from app.services.access import check_ai_enabled, check_establishment_access
 from app.services.nutrition.nutrition_service import NutritionService
 from app.services.nutrition_reports.analysis import build_analysis
 from app.services.nutrition_reports.pdf import render_report_pdf
@@ -107,6 +109,9 @@ class NutritionReportService:
                 no known conversion to grams.
             NutritionReportGenerationTimeoutError: the whole request exceeded
                 its time budget; nothing is saved.
+            AiDisabledError: a month never saved needs the AI to write its
+                summary and AI is turned off for the platform or the
+                establishment.
         """
         deadline = asyncio.timeout(settings.report_generation_timeout_seconds)
         try:
@@ -256,6 +261,7 @@ class NutritionReportService:
         summary = None
         summary_status = SummaryStatus.NOT_APPLICABLE
         if analysis.has_data:
+            await check_ai_enabled(self.uow, establishment_id)
             summary = await self._write_summary(snapshot, establishment_id, first_day)
             summary_status = (
                 SummaryStatus.GENERATED if summary else SummaryStatus.UNAVAILABLE
@@ -293,7 +299,7 @@ class NutritionReportService:
             fresh = await self._generate(
                 report.establishment_id, first_day, month, actor
             )
-        except NutritionReportConversionUnavailableError:
+        except (NutritionReportConversionUnavailableError, AiDisabledError):
             # The report exists, so the request returns it as saved instead of
             # failing like a month that was never saved.
             return
@@ -308,7 +314,16 @@ class NutritionReportService:
         await self.uow.commit()
 
     async def _write_summary_again(self, report: NutritionReport) -> None:
-        """Ask the AI again for the summary of a saved report, keeping its analysis."""
+        """Ask the AI again for the summary of a saved report, keeping its analysis.
+
+        With AI turned off, the report is kept as it is.
+        """
+        try:
+            await check_ai_enabled(self.uow, report.establishment_id)
+        except AiDisabledError:
+            # The saved report is still returned; the summary is asked for again
+            # once AI is back on.
+            return
         snapshot = NutritionReportAnalysis.model_validate(report.analysis)
         summary = await self._write_summary(
             snapshot, report.establishment_id, report.month
@@ -332,6 +347,7 @@ class NutritionReportService:
                 prompt=build_prompt(snapshot),
                 response_schema=RESPONSE_SCHEMA,
                 models=settings.openrouter_report_models,
+                usage_context=AiUsageContext(AiFeature.REPORT, establishment_id),
             )
             return parse_summary(raw)
         except LlmQuotaExhaustedError:

@@ -11,7 +11,8 @@ from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.object_storage import IObjectStorage
 from app.core.interfaces.unit_of_work import IUnitOfWork
-from app.domain.food_intake import FoodIntakeDomain
+from app.domain.ai import AiFeature, AiUsageContext
+from app.domain.food_intake import RECEIPT_PHOTO_PREFIX, FoodIntakeDomain
 from app.domain.printed_quantity import parse_printed_quantity
 from app.domain.unit_conversion import ConversionFactors, prefill_from_printed
 from app.domain.user import UserActor
@@ -31,7 +32,7 @@ from app.schemas.food_intakes.receipt_schema import (
     ReceiptExtraction,
     ReceiptProposalResponse,
 )
-from app.services.access import check_establishment_access
+from app.services.access import check_ai_enabled, check_establishment_access
 from app.services.food_intakes.food_intake_service import FoodIntakeService
 
 logger = structlog.get_logger()
@@ -194,7 +195,7 @@ class ReceiptIntakeService:
         a rejected proposal) never collides with the earlier attempt.
         """
         extension = content_type.split("/", 1)[-1]
-        return f"food-intake-receipts/{establishment_id}/{uuid.uuid4()}.{extension}"
+        return f"{RECEIPT_PHOTO_PREFIX}{establishment_id}/{uuid.uuid4()}.{extension}"
 
     async def propose_from_photo(
         self,
@@ -256,11 +257,14 @@ class ReceiptIntakeService:
             EstablishmentNotFoundError: ``establishment_id`` does not exist.
             EstablishmentAccessDeniedError: field worker without approved
                 access to the establishment.
+            AiDisabledError: AI is turned off for the platform or the
+                establishment.
         """
         self._validate_image(content_type, image)
 
         await self.uow.establishment_repo.get_by_id_or_raise(establishment_id)
         await check_establishment_access(self.uow, actor, establishment_id)
+        await check_ai_enabled(self.uow, establishment_id)
 
         try:
             result = await self.llm_client.complete(
@@ -268,6 +272,7 @@ class ReceiptIntakeService:
                 response_schema=_EXTRACTION_RESPONSE_SCHEMA,
                 image=image,
                 image_content_type=content_type,
+                usage_context=AiUsageContext(AiFeature.RECEIPT, establishment_id),
             )
             extracted = ReceiptExtraction.model_validate(result)
         except (LlmClientError, ValidationError) as exc:

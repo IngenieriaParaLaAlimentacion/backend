@@ -8,6 +8,24 @@ from app.domain.common_domains import IdentifierRefDomain
 from app.domain.food_catalog import MeasurementUnit
 from app.domain.measurement import EstablishmentRefDomain
 
+# Receipt photos are stored under this prefix, one folder per establishment:
+# ``food-intake-receipts/{establishment_id}/{uuid}.{ext}``.
+RECEIPT_PHOTO_PREFIX = "food-intake-receipts/"
+
+
+def establishment_of(photo_key: str) -> UUID | None:
+    """Return the establishment a receipt photo key belongs to, or None when the
+    key does not follow the receipt photo layout."""
+    if not photo_key.startswith(RECEIPT_PHOTO_PREFIX):
+        return None
+    folder, _, name = photo_key.removeprefix(RECEIPT_PHOTO_PREFIX).partition("/")
+    if not name:
+        return None
+    try:
+        return UUID(folder)
+    except ValueError:
+        return None
+
 
 class FoodIntakeSource(StrEnum):
     """How a food intake was loaded into the system."""
