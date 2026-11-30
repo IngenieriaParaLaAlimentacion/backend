@@ -22,7 +22,7 @@ class IObjectStorage(ABC):
         ...
 
     @abstractmethod
-    async def list(self, prefix: str) -> list[StoredObject]:
+    async def list_objects(self, prefix: str) -> list[StoredObject]:
         """Return every object whose key starts with ``prefix``.
 
         Raises:

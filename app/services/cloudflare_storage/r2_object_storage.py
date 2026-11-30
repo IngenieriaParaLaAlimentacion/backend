@@ -44,7 +44,7 @@ class R2ObjectStorage(IObjectStorage):
         except (BotoCoreError, ClientError) as exc:
             raise ObjectStorageError(key, str(exc)) from exc
 
-    async def list(self, prefix: str) -> list[StoredObject]:
+    async def list_objects(self, prefix: str) -> list[StoredObject]:
         objects = []
         try:
             async with self._client() as s3:

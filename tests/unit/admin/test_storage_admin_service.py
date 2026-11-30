@@ -36,7 +36,7 @@ def make_service(photos, deleted_failures=()):
         ]
     )
     storage = AsyncMock()
-    storage.list = AsyncMock(return_value=photos)
+    storage.list_objects = AsyncMock(return_value=photos)
     storage.delete = AsyncMock(return_value=list(deleted_failures))
     return StorageAdminService(uow, storage), uow, storage
 
@@ -138,7 +138,9 @@ async def test_photos_that_could_not_be_deleted_are_reported_and_not_counted():
 
 async def test_storage_that_cannot_be_listed_is_unavailable():
     service, _, storage = make_service([])
-    storage.list.side_effect = ObjectStorageError("food-intake-receipts/", "down")
+    storage.list_objects.side_effect = ObjectStorageError(
+        "food-intake-receipts/", "down"
+    )
 
     with pytest.raises(StorageUnavailableError):
         await service.get_usage()

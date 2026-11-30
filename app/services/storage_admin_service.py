@@ -42,7 +42,7 @@ class StorageAdminService:
         try:
             # Storage, not the intakes table, is the source of truth: photos whose
             # intake was never saved are counted and cleaned as well.
-            return await self.storage.list(RECEIPT_PHOTO_PREFIX)
+            return await self.storage.list_objects(RECEIPT_PHOTO_PREFIX)
         except ObjectStorageError as exc:
             logger.warning("storage.list_failed", error_type=type(exc).__name__)
             raise StorageUnavailableError() from exc
