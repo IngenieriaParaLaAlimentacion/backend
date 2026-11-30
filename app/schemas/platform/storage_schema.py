@@ -7,8 +7,7 @@ from app.domain.storage import PhotoCleanupFilter
 
 
 class PhotoCleanupRequest(BaseModel):
-    """Which receipt photos to delete. With no filter, every photo is deleted,
-    which only the superadmin may do."""
+    """Which receipt photos to delete. With no filter, every photo is deleted."""
 
     uploaded_before: date | None = Field(
         default=None,
