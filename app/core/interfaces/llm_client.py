@@ -38,7 +38,7 @@ class ILlmClient(ABC):
         ...
 
     async def key_usage(self) -> LlmKeyUsage:
-        """Return the spending and limit of the provider API key.
+        """Return the spending of the provider API key.
 
         Raises:
             LlmUnavailableError: the key is not configured or the provider did

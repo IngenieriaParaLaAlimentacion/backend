@@ -93,7 +93,7 @@ class PlatformAdminService:
         )
 
     async def get_key_usage(self) -> LlmKeyUsage:
-        """Return the spending and limit of the AI provider key.
+        """Return the spending of the AI provider key.
 
         Raises:
             AiUnavailableError: the provider did not answer or the key is not

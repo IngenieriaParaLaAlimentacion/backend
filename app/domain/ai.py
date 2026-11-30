@@ -56,18 +56,12 @@ class LlmUsage:
 
 @dataclass(frozen=True)
 class LlmKeyUsage:
-    """Spending of the provider API key, in USD, as the provider reports it.
-
-    ``limit`` and ``limit_remaining`` are None when the key has no limit.
-    """
+    """Spending of the provider API key, in USD, as the provider reports it."""
 
     usage: Decimal
     usage_daily: Decimal
     usage_weekly: Decimal
     usage_monthly: Decimal
-    limit: Decimal | None
-    limit_remaining: Decimal | None
-    limit_reset: str | None
 
 
 @dataclass(frozen=True)

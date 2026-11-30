@@ -119,10 +119,10 @@ async def get_ai_usage(
     "/ai/key",
     response_model=AiKeyUsageResponse,
     status_code=status.HTTP_200_OK,
-    summary="Get the spending and limit of the OpenRouter key",
+    summary="Get the spending of the OpenRouter key",
     description="Asks OpenRouter for what the API key has spent (total, today, "
-    "this week and this month, in USD) and for its spending limit. Nothing is "
-    "stored. Accessible by admins only.",
+    "this week and this month, in USD). Nothing is stored. Accessible by admins "
+    "only.",
     responses={
         **AUTH_RESPONSES,
         status.HTTP_503_SERVICE_UNAVAILABLE: {

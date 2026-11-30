@@ -101,10 +101,3 @@ class AiKeyUsageResponse(BaseModel):
     usage_daily: Decimal = Field(description="Spent today (UTC).")
     usage_weekly: Decimal = Field(description="Spent this week (UTC).")
     usage_monthly: Decimal = Field(description="Spent this month (UTC).")
-    limit: Decimal | None = Field(description="Spending limit; null when none is set.")
-    limit_remaining: Decimal | None = Field(
-        description="What is left of the limit; null when none is set."
-    )
-    limit_reset: str | None = Field(
-        description="How often the limit resets, e.g. monthly; null if it never does."
-    )

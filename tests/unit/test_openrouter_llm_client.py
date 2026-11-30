@@ -741,9 +741,6 @@ async def test_key_usage_is_read_from_the_provider(configured_settings):
         usage_daily=Decimal("1.25"),
         usage_weekly=Decimal("6"),
         usage_monthly=Decimal("20.75"),
-        limit=None,
-        limit_remaining=None,
-        limit_reset=None,
     )
 
 

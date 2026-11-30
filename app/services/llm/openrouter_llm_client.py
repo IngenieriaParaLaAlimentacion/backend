@@ -30,11 +30,6 @@ class _PermanentUnavailable(LlmUnavailableError):
     pass
 
 
-def _optional_decimal(value: Any) -> Decimal | None:
-    """Return the value as a Decimal, keeping None."""
-    return None if value is None else Decimal(str(value))
-
-
 class OpenRouterLlmClient(ILlmClient):
     """Structured text and image completions through configured OpenRouter models."""
 
@@ -55,7 +50,7 @@ class OpenRouterLlmClient(ILlmClient):
         )
 
     async def key_usage(self) -> LlmKeyUsage:
-        """Return the spending and limit of the API key, as OpenRouter reports them.
+        """Return the spending of the API key, as OpenRouter reports it.
 
         Raises:
             LlmUnavailableError: the key is not configured, or OpenRouter did not
@@ -75,9 +70,6 @@ class OpenRouterLlmClient(ILlmClient):
                 usage_daily=Decimal(str(data["usage_daily"])),
                 usage_weekly=Decimal(str(data["usage_weekly"])),
                 usage_monthly=Decimal(str(data["usage_monthly"])),
-                limit=_optional_decimal(data.get("limit")),
-                limit_remaining=_optional_decimal(data.get("limit_remaining")),
-                limit_reset=data.get("limit_reset"),
             )
         except (httpx.HTTPError, ArithmeticError, KeyError, TypeError, ValueError):
             logger.warning("llm.key_usage_unavailable", gateway="openrouter")

@@ -145,9 +145,6 @@ class KeyLlm(ILlmClient):
             usage_daily=Decimal("1.25"),
             usage_weekly=Decimal("6"),
             usage_monthly=Decimal("20.75"),
-            limit=Decimal("100"),
-            limit_remaining=Decimal("74.5"),
-            limit_reset="monthly",
         )
 
 
@@ -162,14 +159,12 @@ async def test_key_usage_is_returned_as_the_provider_reports_it(
 
     assert response.status_code == 200
     body = response.json()
-    assert {
-        key: Decimal(body[key]) for key in ("usage", "limit", "limit_remaining")
-    } == {
+    assert {key: Decimal(value) for key, value in body.items()} == {
         "usage": Decimal("25.5"),
-        "limit": Decimal("100"),
-        "limit_remaining": Decimal("74.5"),
+        "usage_daily": Decimal("1.25"),
+        "usage_weekly": Decimal("6"),
+        "usage_monthly": Decimal("20.75"),
     }
-    assert body["limit_reset"] == "monthly"
 
 
 async def test_key_usage_the_provider_cannot_give_returns_503(
