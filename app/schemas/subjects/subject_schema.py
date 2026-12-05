@@ -8,10 +8,10 @@ from app.domain.measurement import NutritionalStatus
 from app.domain.subject import Sex
 from app.domain.subject_event import SubjectEventType
 from app.schemas.measurements.measurement_schema import (
-    AlertResponse,
     EstablishmentRefResponse,
+    MeasurementSnapshotBase,
 )
-from app.schemas.types import ClientGeneratedId, RoundedBmi, ValidStr
+from app.schemas.types import ClientGeneratedId, ValidStr
 from app.utils.dates import validate_not_future_date
 
 # -- Request --
@@ -70,17 +70,9 @@ class SubjectResponse(SubjectSummaryResponse):
     is_indigenous: bool
 
 
-class SubjectLatestMeasurementResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
+class SubjectLatestMeasurementResponse(MeasurementSnapshotBase):
     id: UUID
-    measured_at: datetime
-    weight_kg: float
-    height_cm: float
-    bmi: RoundedBmi
     establishment: EstablishmentRefResponse
-    alerts: list[AlertResponse]
-    observation: str | None = None
 
 
 class SubjectDetailResponse(SubjectResponse):

@@ -117,6 +117,13 @@ async def test_create_replay_and_correct(client, db_establishment, make_user_wit
     )
     assert evolved.status_code == 200, evolved.text
     assert evolved.json()["points"][0]["assessments"] == current["assessments"]
+    detail = await client.get(f"{SUBJECTS_URL}/{subject_id}", headers=admin)
+    assert detail.json()["latest_measurement"]["assessments"] == current["assessments"]
+    listed = await client.get(SUBJECTS_URL, headers=admin)
+    assert (
+        listed.json()["items"][0]["latest_measurement"]["assessments"]
+        == (current["assessments"])
+    )
     activity = await client.get(f"{_ACTIVITY}?type=measurement", headers=admin)
     assert activity.status_code == 200, activity.text
     assert (

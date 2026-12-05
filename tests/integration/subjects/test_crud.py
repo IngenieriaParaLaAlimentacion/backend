@@ -281,6 +281,8 @@ class TestGetSubjectLatestMeasurement:
             "establishment",
             "alerts",
             "observation",
+            "stature_method",
+            "assessments",
         } == body["latest_measurement"].keys()
 
     async def test_still_carries_the_plain_subject_fields(self, body):
