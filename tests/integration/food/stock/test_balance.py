@@ -78,11 +78,22 @@ async def _persist_intake(establishment_id, responsible_id, items):
         await session.commit()
 
 
+def _manual_outflow(establishment_id, responsible_id):
+    """A manual outflow occurring now, with no lines yet."""
+    from app.domain.food_outflow import FoodOutflowSource
+    from app.models.food_outflows.food_outflow import FoodOutflow
+
+    return FoodOutflow(
+        establishment_id=establishment_id,
+        responsible_id=responsible_id,
+        occurred_at=datetime.now(timezone.utc),
+        source=FoodOutflowSource.MANUAL,
+    )
+
+
 async def _persist_outflow(establishment_id, responsible_id, items):
     """Persist an outflow and move the balance, as the service will."""
     from app.db.database import AsyncSessionLocal
-    from app.domain.food_outflow import FoodOutflowSource
-    from app.models.food_outflows.food_outflow import FoodOutflow
     from app.models.food_outflows.food_outflow_item import FoodOutflowItem
     from app.repositories.food_outflows.food_outflow_repository import (
         FoodOutflowRepository,
@@ -90,12 +101,7 @@ async def _persist_outflow(establishment_id, responsible_id, items):
     from app.repositories.food_stock.food_stock_repository import FoodStockRepository
 
     async with AsyncSessionLocal() as session:
-        outflow = FoodOutflow(
-            establishment_id=establishment_id,
-            responsible_id=responsible_id,
-            occurred_at=datetime.now(timezone.utc),
-            source=FoodOutflowSource.MANUAL,
-        )
+        outflow = _manual_outflow(establishment_id, responsible_id)
         outflow.items = [
             FoodOutflowItem(food_id=food_id, quantity=quantity)
             for food_id, quantity in items
@@ -249,19 +255,12 @@ class TestOutflowItemConstraints:
         self, db_establishment, responsible, foods, entered_quantity, entered_measure
     ) -> None:
         from app.db.database import AsyncSessionLocal
-        from app.domain.food_outflow import FoodOutflowSource
-        from app.models.food_outflows.food_outflow import FoodOutflow
         from app.models.food_outflows.food_outflow_item import FoodOutflowItem
         from app.repositories.food_outflows.food_outflow_repository import (
             FoodOutflowRepository,
         )
 
-        outflow = FoodOutflow(
-            establishment_id=db_establishment.id,
-            responsible_id=responsible.id,
-            occurred_at=datetime.now(timezone.utc),
-            source=FoodOutflowSource.MANUAL,
-        )
+        outflow = _manual_outflow(db_establishment.id, responsible.id)
         outflow.items = [
             FoodOutflowItem(
                 food_id=foods.rice,

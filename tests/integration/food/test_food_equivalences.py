@@ -3,35 +3,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-
-def _equivalence(food_id, kind, value: str):
-    """A food equivalence row with placeholder provenance."""
-    from app.domain.food_catalog import EquivalenceMatchType
-    from app.models.food_catalog.food_equivalence import FoodEquivalence
-
-    return FoodEquivalence(
-        food_id=food_id,
-        kind=kind,
-        value=Decimal(value),
-        source="test",
-        source_ref="test",
-        match_type=EquivalenceMatchType.DIRECT,
-    )
-
-
-def _measure_weight(food_id, measure, grams: str):
-    """A food measure weight row with placeholder provenance."""
-    from app.domain.food_catalog import EquivalenceMatchType
-    from app.models.food_catalog.food_measure_weight import FoodMeasureWeight
-
-    return FoodMeasureWeight(
-        food_id=food_id,
-        measure=measure,
-        grams=Decimal(grams),
-        source="test",
-        source_ref="test",
-        match_type=EquivalenceMatchType.DIRECT,
-    )
+from tests.integration.helpers import equivalence_row, measure_weight_row
 
 
 async def test_get_factors_by_food_ids_gathers_each_requested_food(foods):
@@ -47,9 +19,9 @@ async def test_get_factors_by_food_ids_gathers_each_requested_food(foods):
     async with AsyncSessionLocal() as session:
         session.add_all(
             [
-                _equivalence(foods.eggs, EquivalenceKind.DENSITY_G_ML, "1.03"),
-                _equivalence(foods.eggs, EquivalenceKind.UNIT_WEIGHT_G, "50"),
-                _measure_weight(foods.rice, EntryMeasure.CUCHARADA, "12"),
+                equivalence_row(foods.eggs, EquivalenceKind.DENSITY_G_ML, "1.03"),
+                equivalence_row(foods.eggs, EquivalenceKind.UNIT_WEIGHT_G, "50"),
+                measure_weight_row(foods.rice, EntryMeasure.CUCHARADA, "12"),
             ]
         )
         await session.commit()
@@ -78,8 +50,8 @@ async def test_a_food_holds_one_equivalence_per_kind(foods):
     async with AsyncSessionLocal() as session:
         session.add_all(
             [
-                _equivalence(foods.eggs, EquivalenceKind.UNIT_WEIGHT_G, "50"),
-                _equivalence(foods.eggs, EquivalenceKind.UNIT_WEIGHT_G, "60"),
+                equivalence_row(foods.eggs, EquivalenceKind.UNIT_WEIGHT_G, "50"),
+                equivalence_row(foods.eggs, EquivalenceKind.UNIT_WEIGHT_G, "60"),
             ]
         )
         with pytest.raises(IntegrityError):
@@ -93,7 +65,7 @@ async def test_an_equivalence_value_must_be_positive(foods, value):
     from app.domain.food_catalog import EquivalenceKind
 
     async with AsyncSessionLocal() as session:
-        session.add(_equivalence(foods.eggs, EquivalenceKind.UNIT_WEIGHT_G, value))
+        session.add(equivalence_row(foods.eggs, EquivalenceKind.UNIT_WEIGHT_G, value))
         with pytest.raises(IntegrityError):
             await session.commit()
 
@@ -106,8 +78,8 @@ async def test_a_food_holds_one_weight_per_measure(foods):
     async with AsyncSessionLocal() as session:
         session.add_all(
             [
-                _measure_weight(foods.rice, EntryMeasure.CUCHARADA, "12"),
-                _measure_weight(foods.rice, EntryMeasure.CUCHARADA, "15"),
+                measure_weight_row(foods.rice, EntryMeasure.CUCHARADA, "12"),
+                measure_weight_row(foods.rice, EntryMeasure.CUCHARADA, "15"),
             ]
         )
         with pytest.raises(IntegrityError):
@@ -121,9 +93,8 @@ async def test_a_food_holds_one_weight_per_measure(foods):
 async def test_a_measure_weight_must_be_positive_and_household(foods, measure, grams):
     """A weight that is not positive, or of a non-household measure, is rejected."""
     from app.db.database import AsyncSessionLocal
-    from app.domain.food_catalog import EntryMeasure
 
     async with AsyncSessionLocal() as session:
-        session.add(_measure_weight(foods.rice, EntryMeasure(measure), grams))
+        session.add(measure_weight_row(foods.rice, measure, grams))
         with pytest.raises(IntegrityError):
             await session.commit()

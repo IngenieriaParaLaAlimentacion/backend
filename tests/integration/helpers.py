@@ -1,8 +1,12 @@
 """Helpers shared by several integration test modules."""
 
 from dataclasses import dataclass
+from decimal import Decimal
 from uuid import UUID
 
+from app.domain.food_catalog import EntryMeasure, EquivalenceKind, EquivalenceMatchType
+from app.models.food_catalog.food_equivalence import FoodEquivalence
+from app.models.food_catalog.food_measure_weight import FoodMeasureWeight
 from tests.integration.urls import SURVEYS_URL
 
 
@@ -23,6 +27,38 @@ def responses_url(survey_id, *parts) -> str:
     return "/".join(segments)
 
 
+def food_line(food_id, quantity, measure: str | None = None) -> dict:
+    """A food movement request line, carrying ``measure`` only when one is given."""
+    line = {"food_id": str(food_id), "quantity": str(quantity)}
+    if measure is not None:
+        line["measure"] = measure
+    return line
+
+
+def equivalence_row(food_id, kind, value: str) -> FoodEquivalence:
+    """A food equivalence row with placeholder provenance."""
+    return FoodEquivalence(
+        food_id=food_id,
+        kind=kind,
+        value=Decimal(value),
+        source="test",
+        source_ref="test",
+        match_type=EquivalenceMatchType.DIRECT,
+    )
+
+
+def measure_weight_row(food_id, measure, grams: str) -> FoodMeasureWeight:
+    """A food measure weight row with placeholder provenance."""
+    return FoodMeasureWeight(
+        food_id=food_id,
+        measure=EntryMeasure(measure),
+        grams=Decimal(grams),
+        source="test",
+        source_ref="test",
+        match_type=EquivalenceMatchType.DIRECT,
+    )
+
+
 async def seed_conversion_factors(
     food_id: UUID,
     *,
@@ -31,26 +67,10 @@ async def seed_conversion_factors(
     measure_grams: dict[str, str] | None = None,
 ) -> None:
     """Give a seeded food the equivalences and household grams a test needs."""
-    from decimal import Decimal
-
     from app.db.database import AsyncSessionLocal
-    from app.domain.food_catalog import (
-        EntryMeasure,
-        EquivalenceKind,
-        EquivalenceMatchType,
-    )
-    from app.models.food_catalog.food_equivalence import FoodEquivalence
-    from app.models.food_catalog.food_measure_weight import FoodMeasureWeight
 
     rows = [
-        FoodEquivalence(
-            food_id=food_id,
-            kind=kind,
-            value=Decimal(value),
-            source="test",
-            source_ref="test",
-            match_type=EquivalenceMatchType.DIRECT,
-        )
+        equivalence_row(food_id, kind, value)
         for kind, value in (
             (EquivalenceKind.DENSITY_G_ML, density_g_ml),
             (EquivalenceKind.UNIT_WEIGHT_G, unit_weight_g),
@@ -58,14 +78,7 @@ async def seed_conversion_factors(
         if value is not None
     ]
     rows += [
-        FoodMeasureWeight(
-            food_id=food_id,
-            measure=EntryMeasure(measure),
-            grams=Decimal(grams),
-            source="test",
-            source_ref="test",
-            match_type=EquivalenceMatchType.DIRECT,
-        )
+        measure_weight_row(food_id, measure, grams)
         for measure, grams in (measure_grams or {}).items()
     ]
     async with AsyncSessionLocal() as session:
