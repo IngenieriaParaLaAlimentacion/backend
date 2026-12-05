@@ -143,6 +143,7 @@ class AssessmentDistributionEntryDomain:
 
     classification: str
     classification_label: str
+    severity: AlertSeverity | None
     count: int
     percentage: float
 

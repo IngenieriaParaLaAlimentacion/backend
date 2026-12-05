@@ -72,6 +72,7 @@ class AssessmentDistributionEntryResponse(BaseModel):
 
     classification: str
     classification_label: str
+    severity: AlertSeverity | None
     count: int
     percentage: float
 

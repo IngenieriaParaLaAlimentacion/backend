@@ -2,6 +2,8 @@ from collections import defaultdict
 from collections.abc import AsyncIterator
 from uuid import UUID
 
+from sqlalchemy import Row
+
 from app.core.interfaces.unit_of_work import IUnitOfWork
 from app.domain.establishment import EstablishmentDomain
 from app.domain.establishment_dashboard import (
@@ -22,6 +24,7 @@ from app.domain.measurement import (
     ALERT_TO_STATUS,
     SEVERITY_RANK,
     STATUS_TO_SEVERITY,
+    AlertSeverity,
     MeasurementSummaryDomain,
     NutritionalStatus,
     status_from_alerts,
@@ -163,15 +166,15 @@ class EstablishmentDashboardService:
         ) = await self.uow.establishment_dashboard_repo.get_assessment_distribution(
             establishment_id
         )
-        counts: dict[Indicator, dict[str, int]] = defaultdict(dict)
+        grouped: dict[Indicator, dict[str, Row]] = defaultdict(dict)
         for row in rows:
-            counts[Indicator(row.indicator)][row.classification] = row.count
+            grouped[Indicator(row.indicator)][row.classification] = row
 
         indicators = []
         for indicator in Indicator:
-            groups = counts[indicator]
+            groups = grouped[indicator]
             labels = reference.classification_labels(indicator)
-            evaluated = sum(groups.values())
+            evaluated = sum(row.count for row in groups.values())
             indicators.append(
                 IndicatorDistributionDomain(
                     indicator=indicator,
@@ -180,10 +183,13 @@ class EstablishmentDashboardService:
                         AssessmentDistributionEntryDomain(
                             classification=classification,
                             classification_label=labels[classification],
-                            count=count,
-                            percentage=round(count * 100 / evaluated, 2),
+                            severity=AlertSeverity(row.severity)
+                            if row.severity
+                            else None,
+                            count=row.count,
+                            percentage=round(row.count * 100 / evaluated, 2),
                         )
-                        for classification, count in sorted(groups.items())
+                        for classification, row in sorted(groups.items())
                     ],
                 )
             )

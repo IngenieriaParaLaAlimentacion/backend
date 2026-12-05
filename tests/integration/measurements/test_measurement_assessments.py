@@ -242,6 +242,10 @@ async def test_latest_scope_filter_distribution_and_export(
         (entry["classification_label"], entry["count"], entry["percentage"])
         for entry in indicators["length_for_age"]["distribution"]
     ] == [("Normal", 1, 50), ("Baja talla", 1, 50)]
+    # The same severity that ranks the alert colors its group.
+    assert [
+        entry["severity"] for entry in indicators["length_for_age"]["distribution"]
+    ] == [None, "high"]
     # Two alerts on one measurement still count the subject once.
     status = dashboard.json()["alert_status"]
     assert {entry["status"]: entry["count"] for entry in status["distribution"]} == {

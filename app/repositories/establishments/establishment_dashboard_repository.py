@@ -317,6 +317,8 @@ class EstablishmentDashboardRepository:
             select(
                 evaluated.c.indicator,
                 evaluated.c.classification,
+                # Every result of a classification carries the same severity.
+                func.max(evaluated.c.alert_severity).label("severity"),
                 func.count().label("count"),
             )
             .group_by(evaluated.c.indicator, evaluated.c.classification)

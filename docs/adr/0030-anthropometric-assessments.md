@@ -76,7 +76,8 @@ indicator with a severity. All of them are stored and shown. The summary
 nutritional status takes the most severe one, preferring BMI or weight over
 stature on a tie. The map takes the highest severity among the latest
 measurements of an establishment. The dashboard reports each indicator's
-distribution and counts a subject once as at risk.
+distribution, with the severity of every classification, and counts a subject
+once as at risk.
 
 ### Corrections and history
 
