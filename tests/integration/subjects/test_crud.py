@@ -8,6 +8,7 @@ from jose import jwt
 
 from app.domain.user import UserRole
 from tests.integration.conftest import make_token_for_role
+from tests.integration.helpers import alerts_for
 from tests.integration.subjects.conftest import (
     _make_establishment,
     _make_measurement,
@@ -203,10 +204,6 @@ class TestGetSubjectLatestMeasurement:
         pins down that the subject detail reports the global latest instead.
         """
         from app.db.database import AsyncSessionLocal
-        from app.models.measurements.measurement_alert import (
-            MeasurementAlert,
-        )
-        from app.reference_data.anthropometry import evaluate_alerts
 
         async with AsyncSessionLocal() as session:
             old_est = _make_establishment(
@@ -247,20 +244,7 @@ class TestGetSubjectLatestMeasurement:
 
             await session.flush()
             for measurement, bmi, when in created:
-                for alert_type, severity, detail in evaluate_alerts(
-                    bmi=bmi,
-                    sex=subject.sex,
-                    birth_date=subject.birth_date,
-                    measured_at=when,
-                ):
-                    session.add(
-                        MeasurementAlert(
-                            measurement_id=measurement.id,
-                            alert_type=alert_type,
-                            severity=severity,
-                            detail=detail,
-                        )
-                    )
+                session.add_all(alerts_for(measurement, subject))
             await session.commit()
             return subject.id
 
@@ -297,6 +281,8 @@ class TestGetSubjectLatestMeasurement:
             "establishment",
             "alerts",
             "observation",
+            "stature_method",
+            "assessments",
         } == body["latest_measurement"].keys()
 
     async def test_still_carries_the_plain_subject_fields(self, body):

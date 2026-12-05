@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from uuid import UUID
 
-from sqlalchemy import Row, asc, desc, func, or_, select
+from sqlalchemy import Row, asc, case, desc, distinct, func, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import contains_eager
 
@@ -9,6 +9,8 @@ from app.domain.establishment_dashboard import (
     EstablishmentFieldWorkerListingParams,
     EstablishmentSubjectListingParams,
 )
+from app.domain.measurement import STATURE_ALERT_TYPES, AlertSeverity
+from app.domain.measurement_assessment import AssessmentStatus
 from app.models.auth.user import User
 from app.models.auth.user_establishment import UserEstablishment
 from app.models.establishments.establishment import Establishment
@@ -16,10 +18,14 @@ from app.models.food_intakes.food_intake import FoodIntake
 from app.models.food_outflows.food_outflow import FoodOutflow
 from app.models.measurements.measurement import Measurement
 from app.models.measurements.measurement_alert import MeasurementAlert
+from app.models.measurements.measurement_assessment import MeasurementAssessment
 from app.models.subjects.subject import Subject
 from app.repositories.establishments.constants import (
     AGE_MONTHS,
     SUBJECT_SORT_CLAUSES,
+)
+from app.repositories.measurements.measurement_assessment_repository import (
+    evaluated_assessment,
 )
 from app.repositories.subjects.subject_repository import subject_search_condition
 from app.utils.db import ilike_condition
@@ -207,9 +213,39 @@ class EstablishmentDashboardRepository:
         return result.scalar_one()
 
     @staticmethod
-    def _status_distribution_query(latest, columns: list):
-        """Build the alert-count query shared by the single-establishment and
-        all-establishments status distributions.
+    def _summary_alerts(latest):
+        """Subquery: the alert that summarizes each of the ``latest`` measurements.
+
+        A measurement can raise one alert per indicator, so counting all of them
+        would count a subject more than once. The order matches
+        ``status_from_alerts``.
+        """
+        severity_rank = case(
+            (MeasurementAlert.severity == AlertSeverity.CRITICAL, 3),
+            (MeasurementAlert.severity == AlertSeverity.HIGH, 2),
+            else_=1,
+        )
+        return (
+            select(
+                MeasurementAlert.measurement_id,
+                MeasurementAlert.alert_type,
+                MeasurementAlert.severity,
+            )
+            .where(MeasurementAlert.measurement_id.in_(select(latest.c.id)))
+            .distinct(MeasurementAlert.measurement_id)
+            .order_by(
+                MeasurementAlert.measurement_id,
+                severity_rank.desc(),
+                MeasurementAlert.alert_type.in_(STATURE_ALERT_TYPES),
+                MeasurementAlert.alert_type,
+            )
+            .subquery()
+        )
+
+    @staticmethod
+    def _status_distribution_query(latest, summary, columns: list):
+        """Build the status-count query shared by the single-establishment and
+        all-establishments distributions.
 
         ``columns`` are both selected and grouped by -- e.g. just
         ``(alert_type, severity)`` when ``latest`` is already scoped to one
@@ -224,7 +260,7 @@ class EstablishmentDashboardRepository:
         return (
             select(*columns, func.count().label("count"))
             .select_from(latest)
-            .outerjoin(MeasurementAlert, MeasurementAlert.measurement_id == latest.c.id)
+            .outerjoin(summary, summary.c.measurement_id == latest.c.id)
             .group_by(*columns)
         )
 
@@ -232,8 +268,9 @@ class EstablishmentDashboardRepository:
         """Return (alert_type, severity, count) over each subject's latest
         measurement at this establishment."""
         latest = self._latest_per_subject(establishment_id)
+        summary = self._summary_alerts(latest)
         query = self._status_distribution_query(
-            latest, [MeasurementAlert.alert_type, MeasurementAlert.severity]
+            latest, summary, [summary.c.alert_type, summary.c.severity]
         )
         result = await self.db.execute(query)
         return list(result.all())
@@ -243,16 +280,57 @@ class EstablishmentDashboardRepository:
         subject's latest measurement at each establishment, across every
         establishment, in a single grouped query."""
         latest = self._latest_per_subject()
+        summary = self._summary_alerts(latest)
         query = self._status_distribution_query(
             latest,
-            [
-                latest.c.establishment_id,
-                MeasurementAlert.alert_type,
-                MeasurementAlert.severity,
-            ],
+            summary,
+            [latest.c.establishment_id, summary.c.alert_type, summary.c.severity],
         )
         result = await self.db.execute(query)
         return list(result.all())
+
+    async def get_assessment_distribution(
+        self, establishment_id: UUID
+    ) -> tuple[int, int, list[Row]]:
+        """Return total subjects, unique at-risk subjects, and evaluated groups."""
+        latest_scope = self._latest_per_subject(establishment_id)
+        latest = select(latest_scope.c.id).cte("latest_measurements")
+        assessment = MeasurementAssessment
+        evaluated = (
+            select(
+                latest.c.id,
+                assessment.indicator,
+                assessment.classification,
+                assessment.alert_severity,
+            )
+            .join(assessment, assessment.measurement_id == latest.c.id)
+            .where(assessment.status == AssessmentStatus.EVALUATED)
+            .cte("evaluated")
+        )
+        totals = select(
+            func.count(distinct(evaluated.c.id)).label("total"),
+            func.count(distinct(evaluated.c.id))
+            .filter(evaluated.c.alert_severity.is_not(None))
+            .label("at_risk_count"),
+        ).subquery()
+        groups = (
+            select(
+                evaluated.c.indicator,
+                evaluated.c.classification,
+                func.count().label("count"),
+            )
+            .group_by(evaluated.c.indicator, evaluated.c.classification)
+            .subquery()
+        )
+        result = await self.db.execute(
+            select(totals, groups).select_from(totals.outerjoin(groups, true()))
+        )
+        rows = list(result.all())
+        return (
+            rows[0].total,
+            rows[0].at_risk_count,
+            [row for row in rows if row.indicator is not None],
+        )
 
     @classmethod
     def _subject_listing_query(
@@ -304,6 +382,15 @@ class EstablishmentDashboardRepository:
         if condition is not None:
             base_query = base_query.where(condition)
             count_query = count_query.where(condition)
+
+        if params.indicator is not None:
+            assessment_match = evaluated_assessment(
+                Measurement.id,
+                indicator=params.indicator,
+                classification=params.classification,
+            )
+            base_query = base_query.where(assessment_match)
+            count_query = count_query.where(assessment_match)
 
         order_by = SUBJECT_SORT_CLAUSES[params.sort_order]
         return base_query.order_by(order_by, asc(Subject.id)), count_query

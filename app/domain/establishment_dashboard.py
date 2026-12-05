@@ -10,6 +10,7 @@ from app.domain.measurement import (
     MeasurementSummaryDomain,
     NutritionalStatus,
 )
+from app.domain.measurement_assessment import Indicator
 from app.domain.subject import Sex
 from app.domain.user import UserStatus
 
@@ -35,6 +36,9 @@ class EstablishmentSubjectListingParams:
     sort_order: EstablishmentSubjectSortOrder = (
         EstablishmentSubjectSortOrder.MEASURED_AT_DESC
     )
+
+    indicator: Indicator | None = None
+    classification: str | None = None
 
     def __post_init__(self) -> None:
         self.search = normalize_optional_str(self.search)
@@ -103,15 +107,21 @@ class StatusDistributionEntryDomain:
     percentage: float
 
 
+@dataclass(kw_only=True)
+class AssessmentRiskDomain:
+    """Risk among subjects with an evaluable result."""
+
+    total_evaluated: int
+    at_risk_count: int
+    at_risk_percentage: float | None
+
+
 @dataclass
-class EstablishmentAlertStatusDomain:
+class EstablishmentAlertStatusDomain(AssessmentRiskDomain):
     """Establishment-wide alert state rolled up from individual subject states."""
 
     severity: AlertSeverity | None
     dominant_status: NutritionalStatus | None
-    total_evaluated: int
-    at_risk_count: int
-    at_risk_percentage: float | None
     distribution: list[StatusDistributionEntryDomain]
 
     @classmethod
@@ -128,6 +138,32 @@ class EstablishmentAlertStatusDomain:
 
 
 @dataclass
+class AssessmentDistributionEntryDomain:
+    """Classification count and proportion among one indicator's results."""
+
+    classification: str
+    classification_label: str
+    count: int
+    percentage: float
+
+
+@dataclass
+class IndicatorDistributionDomain:
+    """Distribution over the latest measurements with an evaluated indicator."""
+
+    indicator: Indicator
+    evaluated_count: int
+    distribution: list[AssessmentDistributionEntryDomain]
+
+
+@dataclass
+class AssessmentSummaryDomain(AssessmentRiskDomain):
+    """Establishment-level risk counts and per-indicator distributions."""
+
+    indicators: list[IndicatorDistributionDomain]
+
+
+@dataclass
 class EstablishmentDashboardDomain:
     """Full dashboard payload for one establishment."""
 
@@ -135,6 +171,7 @@ class EstablishmentDashboardDomain:
     has_data: bool
     metrics: EstablishmentMetricsDomain
     alert_status: EstablishmentAlertStatusDomain
+    assessment_summary: AssessmentSummaryDomain | None = None
 
     @property
     def characterization(self) -> dict | None:
