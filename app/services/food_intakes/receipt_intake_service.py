@@ -33,6 +33,7 @@ from app.schemas.food_intakes.receipt_schema import (
 )
 from app.services.access import check_establishment_access
 from app.services.food_intakes.food_intake_service import FoodIntakeService
+from app.services.food_lines import resolve_lines
 
 logger = structlog.get_logger()
 
@@ -307,10 +308,11 @@ class ReceiptIntakeService:
         """Validate the receipt photo, store it, and register the intake.
 
         Every check that would make registration fail runs *before* the photo
-        is uploaded -- including the idempotency replay check -- so a retry, an
-        unknown establishment, or a denied actor never leaves an orphaned
-        object in R2. Only once all of that passes does the photo get saved
-        and the intake created with the resulting key.
+        is uploaded -- including the idempotency replay check and each line's
+        food and conversion -- so a retry, an unknown establishment, a denied
+        actor or a bad line never leaves an orphaned object in R2. Only once
+        all of that passes does the photo get saved and the intake created with
+        the resulting key.
 
         Raises:
             UnsupportedImageTypeError: image type not accepted.
@@ -322,6 +324,8 @@ class ReceiptIntakeService:
                 access to the establishment.
             ReceiptPhotoStorageError: the storage backend rejected the save.
             FoodNotFoundError: a line references a food that does not exist.
+            UnconvertibleQuantityError: a line's quantity cannot be converted
+                to its food's base unit.
         """
         self._validate_image(content_type, image)
 
@@ -332,6 +336,7 @@ class ReceiptIntakeService:
 
         await self.uow.establishment_repo.get_by_id_or_raise(data.establishment_id)
         await check_establishment_access(self.uow, actor, data.establishment_id)
+        lines = await resolve_lines(self.uow, data.items)
 
         photo_key = self._build_photo_key(data.establishment_id, content_type)
         try:
@@ -341,4 +346,6 @@ class ReceiptIntakeService:
         except ObjectStorageError as exc:
             raise ReceiptPhotoStorageError() from exc
 
-        return await self.food_intake_service.register(data, actor, photo_key=photo_key)
+        return await self.food_intake_service.register(
+            data, actor, photo_key=photo_key, lines=lines
+        )

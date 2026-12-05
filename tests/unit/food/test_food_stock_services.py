@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.domain.food_catalog import MeasurementUnit
+from app.domain.food_catalog import EntryMeasure, MeasurementUnit
 from app.domain.food_intake import FoodIntakeOriginType, FoodIntakeSource
 from app.domain.food_outflow import FoodOutflowCategory, FoodOutflowSource
 from app.domain.food_stock import (
@@ -15,12 +15,14 @@ from app.domain.food_stock import (
     FoodMovementListingParams,
     FoodStockListingParams,
 )
+from app.domain.unit_conversion import ConversionFactors, allowed_measures
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
     EstablishmentNotFoundError,
     FoodMovementNotFoundError,
     FoodNotFoundError,
     InsufficientStockError,
+    UnconvertibleQuantityError,
 )
 from app.schemas.food_intakes.food_intake_schema import (
     FoodIntakeRequest,
@@ -30,6 +32,7 @@ from app.schemas.food_outflows.food_outflow_schema import FoodOutflowRequest
 from app.services.food_intakes.food_intake_service import FoodIntakeService
 from app.services.food_outflows.food_outflow_service import FoodOutflowService
 from app.services.food_stock.food_stock_service import FoodStockService
+from tests.unit.food.helpers import factors_for_every_food
 
 ESTABLISHMENT_ID = uuid.uuid4()
 RICE_ID = uuid.uuid4()
@@ -64,6 +67,9 @@ def make_stored(make_food):
         item = MagicMock()
         item.food = make_food()
         item.quantity = Decimal("10.000")
+        # A bare MagicMock attribute is not None, so it would read as an entry.
+        item.entered_quantity = None
+        item.entered_measure = None
         stored = MagicMock()
         stored.id = uuid.uuid4()
         stored.establishment_id = ESTABLISHMENT_ID
@@ -90,19 +96,32 @@ def uow(make_food, make_stored):
     uow.food_intake_repo.get_by_id = AsyncMock(return_value=None)
     uow.food_outflow_repo.get_by_id = AsyncMock(return_value=make_stored())
     uow.food_stock_repo.decrease_many = AsyncMock(return_value={RICE_ID})
+    uow.food_equivalence_repo.get_factors_by_food_ids = factors_for_every_food(
+        ConversionFactors()
+    )
     return uow
 
 
+def _grams_of_rice(quantity: str) -> list[FoodLineRequest]:
+    """One rice line entered in grams."""
+    return [
+        FoodLineRequest(
+            food_id=RICE_ID, quantity=Decimal(quantity), measure=EntryMeasure.GRAMOS
+        )
+    ]
+
+
 def _intake_request(**overrides) -> FoodIntakeRequest:
-    return FoodIntakeRequest(
-        establishment_id=ESTABLISHMENT_ID,
-        occurred_at=datetime(2026, 9, 1, tzinfo=timezone.utc),
-        items=[FoodLineRequest(food_id=RICE_ID, quantity=Decimal("10"))],
-        source=FoodIntakeSource.MANUAL,
-        origin_type=FoodIntakeOriginType.OTHER,
-        is_recurring=False,
+    data = {
+        "establishment_id": ESTABLISHMENT_ID,
+        "occurred_at": datetime(2026, 9, 1, tzinfo=timezone.utc),
+        "items": [FoodLineRequest(food_id=RICE_ID, quantity=Decimal("10"))],
+        "source": FoodIntakeSource.MANUAL,
+        "origin_type": FoodIntakeOriginType.OTHER,
+        "is_recurring": False,
         **overrides,
-    )
+    }
+    return FoodIntakeRequest(**data)
 
 
 def _outflow_request(**overrides) -> FoodOutflowRequest:
@@ -157,6 +176,21 @@ class TestRegisterIntake:
 
         uow.food_intake_repo.create.assert_not_awaited()
         uow.food_stock_repo.increase_batch.assert_not_awaited()
+
+    async def test_a_measured_line_is_stored_as_entered_and_moves_base_unit_stock(
+        self, uow, actor
+    ):
+        await FoodIntakeService(uow).register(
+            _intake_request(items=_grams_of_rice("500")), actor
+        )
+
+        (item,) = uow.food_intake_repo.create.await_args.args[0].items
+        assert item.quantity == Decimal("0.500")
+        assert item.entered_quantity == Decimal(500)
+        assert item.entered_measure is EntryMeasure.GRAMOS
+        uow.food_stock_repo.increase_batch.assert_awaited_once_with(
+            establishment_id=ESTABLISHMENT_ID, quantities={RICE_ID: Decimal("0.500")}
+        )
 
 
 class TestRegisterOutflow:
@@ -220,6 +254,42 @@ class TestRegisterOutflow:
 
         uow.food_stock_repo.get_many.assert_not_awaited()
 
+    async def test_a_measured_line_spends_the_converted_quantity(self, uow, actor):
+        uow.food_outflow_repo.get_by_id = AsyncMock(return_value=None)
+
+        await FoodOutflowService(uow).register(
+            _outflow_request(items=_grams_of_rice("500")), actor
+        )
+
+        uow.food_stock_repo.decrease_many.assert_awaited_once_with(
+            ESTABLISHMENT_ID, {RICE_ID: Decimal("0.500")}
+        )
+
+
+@pytest.mark.parametrize(
+    ("service_class", "build_request"),
+    [(FoodIntakeService, _intake_request), (FoodOutflowService, _outflow_request)],
+)
+async def test_an_unconvertible_line_raises_before_writing(
+    uow, actor, service_class, build_request
+):
+    """Pieces of a food with no unit weight are refused and nothing is written."""
+    uow.food_outflow_repo.get_by_id = AsyncMock(return_value=None)
+    items = [
+        FoodLineRequest(
+            food_id=RICE_ID, quantity=Decimal("3"), measure=EntryMeasure.UNIDADES
+        )
+    ]
+
+    with pytest.raises(UnconvertibleQuantityError):
+        await service_class(uow).register(build_request(items=items), actor)
+
+    uow.food_intake_repo.create.assert_not_awaited()
+    uow.food_outflow_repo.create.assert_not_awaited()
+    uow.food_stock_repo.increase_batch.assert_not_awaited()
+    uow.food_stock_repo.decrease_many.assert_not_awaited()
+    uow.commit.assert_not_awaited()
+
 
 class TestStockListing:
     async def test_computes_the_offset_from_the_page(self, uow, actor):
@@ -249,6 +319,29 @@ class TestStockListing:
         )
 
         assert result.page == 1
+
+    async def test_each_item_carries_the_measures_its_food_accepts(
+        self, uow, actor, make_food
+    ):
+        row = MagicMock()
+        row.food = make_food()
+        row.quantity = Decimal("2.000")
+        row.updated_at = datetime.now(timezone.utc)
+        uow.food_stock_repo.list_by_establishment = AsyncMock(return_value=([row], 1))
+
+        result = await FoodStockService(uow).list_stock(
+            establishment_id=ESTABLISHMENT_ID,
+            actor=actor,
+            page=1,
+            page_size=10,
+            params=FoodStockListingParams(),
+        )
+
+        (item,) = result.items
+        assert item.measures == allowed_measures(
+            MeasurementUnit.KILOGRAMOS, ConversionFactors()
+        )
+        uow.food_equivalence_repo.get_factors_by_food_ids.assert_awaited_once()
 
 
 class TestMovementListing:

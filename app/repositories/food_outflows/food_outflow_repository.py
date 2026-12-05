@@ -41,8 +41,8 @@ class FoodOutflowRepository:
         """Return an outflow with its items, or None.
 
         Each item's ``food`` and that food's ``category`` are eager-loaded:
-        items carry no unit of their own, so a caller reading the quantity's
-        unit reads ``item.food.base_unit``.
+        an item's ``quantity`` is in its food's base unit, so a caller reading
+        that unit reads ``item.food.base_unit``.
         """
         result = await self.db.execute(
             select(FoodOutflow)

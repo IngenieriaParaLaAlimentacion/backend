@@ -26,7 +26,11 @@ router = APIRouter(prefix="/food-outflows")
         "answers 200 and leaves the stock untouched.\n\n"
         "`category` is family_delivery, kitchen, discard, or other. `comments` "
         "are optional for every category. "
-        "Omitting category temporarily records other for older clients."
+        "Omitting category temporarily records other for older clients.\n\n"
+        "A line may send a `measure` as in `POST /food-intakes`; it spends its "
+        "quantity converted to the base unit, and an unconvertible line answers "
+        "422 `/errors/unconvertible-quantity`. The 409 reports quantities in the "
+        "base unit."
     ),
     responses={
         status.HTTP_200_OK: {

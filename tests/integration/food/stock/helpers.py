@@ -21,10 +21,7 @@ def _intake_body(establishment_id, items, **overrides) -> dict:
         "occurred_at": "2026-09-01T10:00:00Z",
         "origin_type": "other",
         "is_recurring": False,
-        "items": [
-            {"food_id": str(food_id), "quantity": str(quantity)}
-            for food_id, quantity in items
-        ],
+        "items": [_line(*item) for item in items],
     }
     return {**body, **overrides}
 
@@ -34,9 +31,14 @@ def _outflow_body(establishment_id, items, **overrides) -> dict:
         "establishment_id": str(establishment_id),
         "occurred_at": "2026-09-02T10:00:00Z",
         "category": "other",
-        "items": [
-            {"food_id": str(food_id), "quantity": str(quantity)}
-            for food_id, quantity in items
-        ],
+        "items": [_line(*item) for item in items],
     }
     return {**body, **overrides}
+
+
+def _line(food_id, quantity, measure: str | None = None) -> dict:
+    """A request line, carrying ``measure`` only when one is given."""
+    line = {"food_id": str(food_id), "quantity": str(quantity)}
+    if measure is not None:
+        line["measure"] = measure
+    return line

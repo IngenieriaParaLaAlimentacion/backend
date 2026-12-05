@@ -107,6 +107,27 @@ class TestConfirmFromPhoto:
         assert body["items"][0]["food"]["id"] == str(rice_food_id)
         assert Decimal(body["items"][0]["quantity"]) == Decimal("2.500")
 
+    async def test_a_measured_line_is_converted_on_confirm(
+        self, client, db_admin_headers, db_establishment, rice_food_id
+    ):
+        payload = _confirm_payload(
+            db_establishment.id,
+            rice_food_id,
+            items=[
+                {"food_id": str(rice_food_id), "quantity": "2500", "measure": "gramos"}
+            ],
+        )
+
+        response = await client.post(
+            URL, headers=db_admin_headers, **_multipart(payload)
+        )
+
+        assert response.status_code == 201
+        (line,) = response.json()["items"]
+        assert Decimal(line["quantity"]) == Decimal("2.5")
+        assert line["entered"]["measure"] == "gramos"
+        assert Decimal(line["entered"]["quantity"]) == 2500
+
     async def test_replaying_the_same_id_does_not_reupload_the_photo(
         self, client, db_admin_headers, db_establishment, rice_food_id
     ):

@@ -14,6 +14,7 @@ from app.domain.user import UserActor
 from app.exceptions.domain_exceptions import FoodMovementNotFoundError
 from app.services.access import check_establishment_access
 from app.services.exporters.csv.csv_exporter import CsvExporter
+from app.services.food_lines import measures_for
 
 
 class FoodStockService:
@@ -38,7 +39,8 @@ class FoodStockService:
         page_size: int,
         params: FoodStockListingParams,
     ) -> PaginatedResult[FoodStockItemDomain]:
-        """Return a page of what the establishment currently holds.
+        """Return a page of what the establishment currently holds, each food
+        with the measures it accepts.
 
         Raises:
             EstablishmentNotFoundError: establishment_id does not exist.
@@ -52,8 +54,12 @@ class FoodStockService:
             offset=(page - 1) * page_size,
             params=params,
         )
+        measures = await measures_for(self.uow, [row.food for row in rows])
         return PaginatedResult.build(
-            items=[FoodStockItemDomain.from_db(row) for row in rows],
+            items=[
+                FoodStockItemDomain.from_db(row, measures=measures[row.food.id])
+                for row in rows
+            ],
             total=total,
             page=page,
             page_size=page_size,

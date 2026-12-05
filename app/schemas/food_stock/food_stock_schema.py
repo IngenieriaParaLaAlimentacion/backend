@@ -9,12 +9,14 @@ from app.domain.food_intake import FoodIntakeOriginType, FoodIntakeSource
 from app.domain.food_outflow import FoodOutflowCategory
 from app.domain.food_stock import FoodMovementDirection
 from app.schemas.common import IdentifierRefSchema
+from app.schemas.food_catalog.food_schema import FoodMeasureOption
 from app.schemas.food_intakes.food_intake_schema import FoodLineResponse
 from app.schemas.measurements.measurement_schema import ResponsibleRefResponse
 
 
 class FoodStockItem(BaseModel):
-    """How much of one food an establishment holds right now."""
+    """How much of one food an establishment holds right now, in ``unit``,
+    with the measures a line of the food may be entered in."""
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -23,6 +25,7 @@ class FoodStockItem(BaseModel):
     unit: MeasurementUnit
     quantity: Decimal
     updated_at: datetime
+    measures: list[FoodMeasureOption]
 
 
 class FoodMovementSummary(BaseModel):

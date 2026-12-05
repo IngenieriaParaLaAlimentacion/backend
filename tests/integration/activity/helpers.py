@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import status
 
+from tests.integration.food.stock.helpers import _line
 from tests.integration.helpers import responses_url
 from tests.integration.urls import MEASUREMENTS_URL, SUBJECTS_URL, SURVEYS_URL
 
@@ -20,10 +21,7 @@ def _movement_body(establishment_id, lines, **overrides):
         "establishment_id": str(establishment_id),
         "comments": None,
         "source": "manual",
-        "items": [
-            {"food_id": str(food_id), "quantity": str(quantity)}
-            for food_id, quantity in lines
-        ],
+        "items": [_line(*line) for line in lines],
         **overrides,
     }
 
