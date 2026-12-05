@@ -67,7 +67,8 @@ def _parse_intake_data(data: str = Form(...)) -> FoodIntakeRequest:
         status.HTTP_404_NOT_FOUND: {"description": "Establishment or food not found"},
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": "Invalid intake data, including missing or invalid "
-            "origin_type or is_recurring"
+            "origin_type or is_recurring, or a line whose quantity cannot be "
+            "converted to its food's base unit"
         },
     },
 )
@@ -153,7 +154,8 @@ async def propose_food_intake_from_photo(
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": "Unsupported image type, file over the size limit, "
             "file content does not match the declared type, or invalid `data` "
-            "(including missing or invalid origin_type or is_recurring)"
+            "(including missing or invalid origin_type or is_recurring, or a "
+            "line whose quantity cannot be converted to its food's base unit)"
         },
     },
 )

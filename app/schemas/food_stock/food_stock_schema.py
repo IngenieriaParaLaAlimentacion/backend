@@ -2,7 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.food_catalog import MeasurementUnit
 from app.domain.food_intake import FoodIntakeOriginType, FoodIntakeSource
@@ -25,7 +25,10 @@ class FoodStockItem(BaseModel):
     unit: MeasurementUnit
     quantity: Decimal
     updated_at: datetime
-    measures: list[FoodMeasureOption]
+    measures: list[FoodMeasureOption] = Field(
+        description="Measures a line of this food may be entered in, the base "
+        "unit first."
+    )
 
 
 class FoodMovementSummary(BaseModel):

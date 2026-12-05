@@ -21,10 +21,7 @@ class FoodMeasureWeightRepository:
         return weight
 
     async def get_all(self) -> list[FoodMeasureWeight]:
-        """Return every stored food measure weight.
-
-        Loads the whole table, so it belongs to the seed and not to request-time
-        code.
-        """
+        """Return every stored food measure weight."""
+        # Loads the whole table: meant for the seed, not request-time code.
         result = await self.db.execute(select(FoodMeasureWeight))
         return list(result.scalars().all())

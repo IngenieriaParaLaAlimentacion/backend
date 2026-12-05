@@ -307,12 +307,9 @@ class ReceiptIntakeService:
     ) -> tuple[FoodIntakeDomain, bool]:
         """Validate the receipt photo, store it, and register the intake.
 
-        Every check that would make registration fail runs *before* the photo
-        is uploaded -- including the idempotency replay check and each line's
-        food and conversion -- so a retry, an unknown establishment, a denied
-        actor or a bad line never leaves an orphaned object in R2. Only once
-        all of that passes does the photo get saved and the intake created with
-        the resulting key.
+        The image, the idempotency replay, the establishment, the actor's access
+        and each line's food and conversion are checked first; only then is the
+        photo saved and the intake created with the resulting key.
 
         Raises:
             UnsupportedImageTypeError: image type not accepted.
@@ -338,6 +335,9 @@ class ReceiptIntakeService:
         await check_establishment_access(self.uow, actor, data.establishment_id)
         lines = await resolve_lines(self.uow, data.items)
 
+        # Every check that would fail registration runs before the upload, so a
+        # retry, an unknown establishment, a denied actor or a bad line never
+        # leaves an orphaned object in R2.
         photo_key = self._build_photo_key(data.establishment_id, content_type)
         try:
             await self.storage.save(

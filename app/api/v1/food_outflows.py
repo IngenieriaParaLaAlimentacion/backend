@@ -37,7 +37,10 @@ router = APIRouter(prefix="/food-outflows")
             "description": "Outflow already existed; idempotent replay of the same id."
         },
         **AUTH_RESPONSES,
-        status.HTTP_422_UNPROCESSABLE_CONTENT: {"description": "Invalid category"},
+        status.HTTP_422_UNPROCESSABLE_CONTENT: {
+            "description": "Invalid category, or a line whose quantity cannot be "
+            "converted to its food's base unit"
+        },
         status.HTTP_404_NOT_FOUND: {"description": "Establishment or food not found"},
         status.HTTP_409_CONFLICT: {
             "description": "A line exceeds the food's current stock"
