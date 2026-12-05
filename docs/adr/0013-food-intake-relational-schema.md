@@ -7,6 +7,9 @@
 - **Later change**: `received_at` was renamed to `occurred_at` (migration `f3b9e1a7c204`, 2026-09-19) so both
   movement tables name the event date identically and a merged read needs no relabelling. The column's meaning,
   nullability and indexes are unchanged; the table below records the name as originally decided.
+- **Later change**: ADR-0030 (2026-12-05) lets a line be entered in another measure. Lines also record
+  what was typed (`entered_quantity`, `entered_measure`); `quantity` is still in the food's `base_unit`.
+  The passages below are updated to match.
 
 ## Context
 
@@ -75,7 +78,9 @@ One food line of an intake.
 `base_unit`, read through the `food` relationship. ADR-0012 chose `base_unit` per food specifically so
 that logged quantities are always in a unit coherent with the food itself; copying it onto the line
 would create a second copy of the same fact that a later catalog correction could leave disagreeing
-with the catalog, with no rule for which one wins.
+with the catalog, with no rule for which one wins. Since ADR-0030 a line may also carry
+`entered_quantity` and `entered_measure`, both null or both set. They are a snapshot of what the user
+typed, not the unit of `quantity`, so they never compete with `foods.base_unit`.
 
 **There is no `UNIQUE(food_intake_id, food_id)`.** Two lines of the same food in one delivery is
 legitimate — two batches from two donors, or a quantity counted twice at intake — and collapsing them
@@ -122,7 +127,8 @@ historical rows against a catalog edit, at the cost of a denormalized column tha
 `foods.base_unit` with no rule for resolving the conflict. ADR-0012 already assigned the unit to the
 food, and this preserves that single source of truth. Should immutable historical units ever become a
 real requirement (e.g. an audited report), the column can be added and backfilled from the catalog
-additively.
+additively. ADR-0030 adds a snapshot of the *entered* measure, which is a different fact. The unit of
+`quantity` is still not snapshotted.
 
 **A flat `food_intakes` table with one food and one quantity per row, no line table** — rejected. A
 delivery is naturally several foods at once, and flattening it would either duplicate the date,

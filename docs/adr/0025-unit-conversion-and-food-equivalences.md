@@ -4,6 +4,9 @@
 - **Date**: 2026-10-23
 - **Deciders**: Backend team
 - **Related**: Issue #192 (unit conversion module), ADR-0012, ADR-0017, ADR-0021, ADR-0024, ADR-0027
+- **Later change**: ADR-0030 (2026-12-05) lets a line be entered in another measure. Stock lines entered in
+  another measure are converted with `to_base_unit`, and household measures are a third vocabulary. The
+  passages below are updated to match.
 
 ## Context
 
@@ -27,7 +30,7 @@ The nutrition service works in grams (ADR-0021) and receipt prefill only accepts
 | `from_grams` | grams | base unit | `printed_to_base_unit`, recipes |
 | `printed_to_base_unit` | printed unit | base unit | `prefill_from_printed` |
 
-Each returns `Converted(value)` or `Unconverted(reason)`. A missing factor is never replaced by a guess: the reasons are `missing_density`, `missing_unit_weight` and `unsupported_unit` (printed unit not recognised).
+Each returns `Converted(value)` or `Unconverted(reason)`. A missing factor is never replaced by a guess: the reasons are `missing_density`, `missing_unit_weight` and `unsupported_unit` (printed unit not recognised). `to_base_unit`, added by ADR-0030 for lines entered in another measure, also returns `missing_measure_weight`, `rounds_to_zero` and `exceeds_max_quantity`; only it returns those three.
 
 `prefill_from_printed` applies the receipt's own rules on top of `printed_to_base_unit`: it returns the quantity to prefill on a receipt line, or nothing when the printed quantity is missing, cannot be converted, or converts to a value a line cannot hold (zero, or above `MAX_LINE_QUANTITY`).
 
@@ -86,8 +89,9 @@ Recipes round their quantities down to three decimals instead, so a proposal nev
   with a warning (ADR-0024).
 - **Receipts** prefill each matched line with `prefill_from_printed`, reading the factors of every matched food
   of a proposal in one query (ADR-0017).
-- **Stock** converts nothing. Confirming a receipt, like any intake, takes quantities already in the food's base
-  unit, so the stock is always kept in it.
+- **Stock** converts the lines entered in another measure (intake, outflow and receipt confirm) with
+  `to_base_unit`, reading the factors of the measured foods in one query. A line sent without a measure is
+  taken as base units, and the stock is always kept in the base unit.
 
 ### Equivalence table
 
@@ -108,9 +112,15 @@ The table is `food_equivalences`, plural like `foods`. It references `foods.id` 
 issue names, because ADR-0012 makes `id` the only stable FK target. The seed CSV is keyed by food code, as
 `food_nutrient_values.csv` is.
 
-A unit weight is the weight of the **edible portion** of one unit, since SARA 2 gives nutrients per 100 g of
-edible portion (ADR-0012): an egg is weighed without its shell. A weight with shell, bone or packaging would
-overstate every nutrient computed from it, with nothing to flag the error.
+For a food stocked in `unidades`, a unit weight is the weight of the **edible portion** of one unit, since SARA 2
+gives nutrients per 100 g of edible portion (ADR-0012): an egg is weighed without its shell. A weight with shell,
+bone or packaging would overstate every nutrient computed from it, with nothing to flag the error. For a food
+stocked in `kilogramos`, it is the **gross weight as purchased** of a medium piece (ADR-0030): it only turns a
+count of pieces into kilograms for stock, and nutrition never reads it, since kilograms convert to grams without
+a factor.
+
+A second table, `food_measure_weights` (ADR-0030), holds a food's own grams for a household measure (cucharada,
+cuchara de postre, cucharadita), which take precedence over capacity × density for that food and measure.
 
 The repository reads the factors of many foods in one query and returns them as `ConversionFactors` per food.
 The real values are loaded by a seed from a CSV (ADR-0027); tests use made-up factors. No endpoint writes the table.
@@ -123,13 +133,14 @@ The real values are loaded by a seed from a CSV (ADR-0027); tests use made-up fa
   `printed_to_base_unit` and removed.
 - A small quantity can round to zero (`20 g` of a food weighing 50 g per unit gives `0` units), while intake lines
   require a positive quantity. Receipt prefill leaves such a line empty, as it does one that cannot be converted.
-- Only receipt prefill results are whole for `unidades`. Manual intakes and outflows still accept fractional units,
-  and recipes keep three decimals.
+- Receipt prefill results and lines entered in a measure are whole for `unidades`. A line sent in the base unit,
+  without a measure, still accepts fractional units, and recipes keep three decimals.
 - The `foods.grams_per_base_unit` column and `PUT /food-catalog/foods/{food_id}/gram-conversion`, a temporary
   adapter of the recipe recommendations, are removed. Their values were not transferred, and recipes now read
   `food_equivalences` like the other two features.
-- A new base unit or printed unit needs its dimension and size in the module's tables before it converts. Tests run
-  every member of `MeasurementUnit` and `PrintedUnit` through the conversions, so a missing entry fails them.
+- A new base unit, printed unit or entry measure needs its dimension and size in the module's tables before it
+  converts. Tests run every member of `MeasurementUnit`, `PrintedUnit` and `EntryMeasure` through the conversions,
+  so a missing entry fails them.
 
 ## Alternatives considered
 
