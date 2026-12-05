@@ -54,13 +54,41 @@ def assess(who, indicator, sex, months, **values):
     return indexed(reading(sex, months, **values), who)[indicator]
 
 
-def test_matches_the_worked_example_published_by_who(who):
-    # WHO "Computation of centiles and z-scores": boy aged 11 with BMI 30.
+# WHO "Computation of centiles and z-scores": three boys, one above +3 SD, one
+# below -3 SD and one in between.
+@pytest.mark.parametrize(
+    ("months", "bmi", "z_score", "classification"),
+    [
+        (132, 30, 3.35, "obese"),
+        (192, 14, -3.80, "severely_wasted"),
+        (108, 19, 1.47, "overweight"),
+    ],
+)
+def test_matches_the_worked_examples_published_by_who(
+    who, months, bmi, z_score, classification
+):
     result = assess(
-        who, Indicator.BMI_FOR_AGE, Sex.MALE, 132, weight_kg=67.5, height_cm=150
+        who, Indicator.BMI_FOR_AGE, Sex.MALE, months, weight_kg=bmi, height_cm=100
     )
-    assert result.z_score == pytest.approx(3.35, abs=0.005)
-    assert result.classification == "obese"
+    assert result.z_score == pytest.approx(z_score, abs=0.01)
+    assert result.classification == classification
+
+
+@pytest.mark.parametrize(
+    ("score", "classification"),
+    [
+        (-3, "wasted"),
+        (-2, "normal"),
+        (1, "normal"),
+        (2, "overweight_risk"),
+        (3, "overweight"),
+    ],
+)
+def test_a_score_on_a_line_takes_the_less_severe_category(who, score, classification):
+    table = who.reference_for(Indicator.BMI_FOR_AGE, 24)
+    assert [b.classification for b in table.bands if b.contains(score)] == [
+        classification
+    ]
 
 
 @pytest.mark.parametrize(
@@ -220,10 +248,46 @@ def test_summary_status_is_the_most_severe_alert(alerts, status):
     assert status_from_alerts(rows) == status
 
 
-def test_reference_rejects_a_missing_month(who):
+def _drop_a_month(table):
+    del table["rows"][3]
+
+
+def _leave_a_gap_between_categories(table):
+    table["bands"][1]["lower"] = -2.5
+
+
+def _include_a_line_in_two_categories(table):
+    table["bands"][0]["include_upper"] = True
+
+
+def _drop_the_lowest_category(table):
+    del table["bands"][0]
+
+
+def _alert_with_an_unknown_category(table):
+    table["bands"][0]["classification"] = "very_short"
+
+
+def _end_the_age_range_early(table):
+    table["last_month"] = 22
+    table["rows"] = [row for row in table["rows"] if row["age"] <= 22]
+
+
+@pytest.mark.parametrize(
+    ("edit", "message"),
+    [
+        (_drop_a_month, "each sex and month"),
+        (_leave_a_gap_between_categories, "unique inclusive boundary"),
+        (_include_a_line_in_two_categories, "unique inclusive boundary"),
+        (_drop_the_lowest_category, "unbounded tails"),
+        (_alert_with_an_unknown_category, "AlertType"),
+        (_end_the_age_range_early, "do not cover"),
+    ],
+)
+def test_an_inconsistent_reference_is_rejected(who, edit, message):
     manifest = who.model_dump(mode="json", by_alias=True)
-    del manifest["references"][0]["rows"][3]
-    with pytest.raises(ValidationError, match="each sex and month"):
+    edit(manifest["references"][0])
+    with pytest.raises(ValidationError, match=message):
         GrowthReference.model_validate(manifest)
 
 

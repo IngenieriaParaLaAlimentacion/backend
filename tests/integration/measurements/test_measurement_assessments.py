@@ -5,6 +5,8 @@ import csv
 from io import StringIO
 from uuid import UUID, uuid4
 
+import pytest
+
 from app.domain.subject_event import SubjectEventType
 from app.domain.user import UserRole
 from tests.integration.urls import MEASUREMENTS_URL, SUBJECTS_URL
@@ -229,6 +231,10 @@ async def test_latest_scope_filter_distribution_and_export(
     indicators = {entry["indicator"]: entry for entry in summary["indicators"]}
     assert indicators["length_for_age"]["evaluated_count"] == 2
     assert indicators["bmi_for_age"]["distribution"] == []
+    assert [
+        (entry["classification_label"], entry["count"], entry["percentage"])
+        for entry in indicators["length_for_age"]["distribution"]
+    ] == [("Normal", 1, 50), ("Baja talla", 1, 50)]
     # Two alerts on one measurement still count the subject once.
     status = dashboard.json()["alert_status"]
     assert {entry["status"]: entry["count"] for entry in status["distribution"]} == {
@@ -240,6 +246,15 @@ async def test_latest_scope_filter_distribution_and_export(
     filtered_roster = await client.get(roster_url, headers=headers, params=filters)
     assert filtered_roster.status_code == 200, filtered_roster.text
     assert [item["id"] for item in filtered_roster.json()["items"]] == [first]
+    roster_export = await client.get(
+        f"{roster_url}/export",
+        headers=headers,
+        params={**filters, "assessment_fields": True},
+    )
+    _, roster_rows = _csv(roster_export)
+    assert [row["Longitud para la edad · Clasificación"] for row in roster_rows] == [
+        "Baja talla"
+    ]
 
     baseline = await client.get(
         f"{MEASUREMENTS_URL}/export", headers=headers, params=filters
@@ -378,3 +393,24 @@ async def test_field_worker_can_correct_only_own_measurement_with_access(
     corrected = await client.patch(url, headers=owner, json={"weight_kg": 9})
     assert corrected.status_code == 200, corrected.text
     assert corrected.json()["responsible_id"] == str(owner_id)
+
+
+@pytest.mark.parametrize(
+    ("measurement_id", "body", "status_code"),
+    [
+        (None, {}, 400),
+        (None, {"measured_at": "2999-01-01T00:00:00"}, 422),
+        (uuid4(), {"weight_kg": 9}, 404),
+    ],
+)
+async def test_invalid_corrections_are_rejected(
+    client, db_establishment, make_user_with_role, measurement_id, body, status_code
+):
+    headers, _ = await make_user_with_role(UserRole.ADMIN)
+    subject_id = await _subject(client, headers)
+    created = await _measurement(client, headers, subject_id, db_establishment.id)
+    url = f"{MEASUREMENTS_URL}/{measurement_id or created.json()['id']}"
+
+    response = await client.patch(url, headers=headers, json=body)
+
+    assert response.status_code == status_code, response.text
