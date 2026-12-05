@@ -5,6 +5,7 @@ from typing import Self
 from uuid import UUID
 
 from app.domain.common_domains import IdentifierRefDomain, normalize_optional_str
+from app.domain.measurement_assessment import AssessmentDomain, Indicator, StatureMethod
 from app.domain.subject import Sex
 
 
@@ -33,6 +34,11 @@ class AlertType(StrEnum):
     OBESE = "obese"
     SEVERE_UNDERWEIGHT = "severe_underweight"
     UNDERWEIGHT = "underweight"
+    OVERWEIGHT_RISK = "overweight_risk"
+    SEVERELY_STUNTED = "severely_stunted"
+    STUNTED = "stunted"
+    SEVERELY_LOW_WEIGHT_FOR_AGE = "severely_low_weight_for_age"
+    LOW_WEIGHT_FOR_AGE = "low_weight_for_age"
 
 
 class AlertSeverity(StrEnum):
@@ -56,12 +62,13 @@ class NutritionalStatus(StrEnum):
     SEVERELY_WASTED = "severely_wasted"
     UNDERWEIGHT = "underweight"
     SEVERE_UNDERWEIGHT = "severe_underweight"
+    OVERWEIGHT_RISK = "overweight_risk"
+    SEVERELY_STUNTED = "severely_stunted"
+    STUNTED = "stunted"
+    SEVERELY_LOW_WEIGHT_FOR_AGE = "severely_low_weight_for_age"
+    LOW_WEIGHT_FOR_AGE = "low_weight_for_age"
 
 
-# ``evaluate_alerts`` emits at most one alert per measurement, so an alert type
-# maps one-to-one onto a nutritional status and "no alert" means NORMAL. If a
-# measurement ever carried several alerts, callers would have to collapse them
-# by picking the worst severity before using this mapping.
 ALERT_TO_STATUS: dict[AlertType, NutritionalStatus] = {
     AlertType.SEVERELY_WASTED: NutritionalStatus.SEVERELY_WASTED,
     AlertType.WASTED: NutritionalStatus.WASTED,
@@ -69,6 +76,13 @@ ALERT_TO_STATUS: dict[AlertType, NutritionalStatus] = {
     AlertType.OBESE: NutritionalStatus.OBESE,
     AlertType.SEVERE_UNDERWEIGHT: NutritionalStatus.SEVERE_UNDERWEIGHT,
     AlertType.UNDERWEIGHT: NutritionalStatus.UNDERWEIGHT,
+    AlertType.OVERWEIGHT_RISK: NutritionalStatus.OVERWEIGHT_RISK,
+    AlertType.SEVERELY_STUNTED: NutritionalStatus.SEVERELY_STUNTED,
+    AlertType.STUNTED: NutritionalStatus.STUNTED,
+    AlertType.SEVERELY_LOW_WEIGHT_FOR_AGE: (
+        NutritionalStatus.SEVERELY_LOW_WEIGHT_FOR_AGE
+    ),
+    AlertType.LOW_WEIGHT_FOR_AGE: NutritionalStatus.LOW_WEIGHT_FOR_AGE,
 }
 
 STATUS_TO_SEVERITY: dict[NutritionalStatus, AlertSeverity | None] = {
@@ -79,6 +93,11 @@ STATUS_TO_SEVERITY: dict[NutritionalStatus, AlertSeverity | None] = {
     NutritionalStatus.SEVERELY_WASTED: AlertSeverity.CRITICAL,
     NutritionalStatus.UNDERWEIGHT: AlertSeverity.HIGH,
     NutritionalStatus.SEVERE_UNDERWEIGHT: AlertSeverity.CRITICAL,
+    NutritionalStatus.OVERWEIGHT_RISK: AlertSeverity.MEDIUM,
+    NutritionalStatus.SEVERELY_STUNTED: AlertSeverity.CRITICAL,
+    NutritionalStatus.STUNTED: AlertSeverity.HIGH,
+    NutritionalStatus.SEVERELY_LOW_WEIGHT_FOR_AGE: AlertSeverity.CRITICAL,
+    NutritionalStatus.LOW_WEIGHT_FOR_AGE: AlertSeverity.HIGH,
 }
 
 # Ranks severities so callers can pick the worst one present. Higher wins.
@@ -90,13 +109,32 @@ SEVERITY_RANK: dict[AlertSeverity | None, int] = {
 }
 
 
+# A measurement can raise one alert per indicator. The most severe one comes
+# first, and on a tie the weight or BMI reading goes before the stature one.
+STATURE_ALERT_TYPES = (AlertType.SEVERELY_STUNTED, AlertType.STUNTED)
+
+
+def by_priority(alerts) -> list:
+    """Order a measurement's alerts, the one that summarizes it first."""
+    return sorted(
+        alerts,
+        key=lambda alert: (
+            -SEVERITY_RANK[alert.severity],
+            alert.alert_type in STATURE_ALERT_TYPES,
+            alert.alert_type,
+        ),
+    )
+
+
 def status_from_alerts(alerts) -> NutritionalStatus:
     """Return the nutritional status a measurement's alert list represents.
 
     An empty list means the measurement was taken and raised nothing, which is
     NORMAL. Callers holding no measurement at all must not call this.
     """
-    return ALERT_TO_STATUS[alerts[0].alert_type] if alerts else NutritionalStatus.NORMAL
+    if not alerts:
+        return NutritionalStatus.NORMAL
+    return ALERT_TO_STATUS[by_priority(alerts)[0].alert_type]
 
 
 @dataclass
@@ -123,6 +161,13 @@ class AlertDomain:
         )
 
 
+def assessment_fields(obj, assessments: tuple[AssessmentDomain, ...] | None) -> dict:
+    """Copy the stored stature method and the selected version's assessments."""
+    return dict(
+        stature_method=getattr(obj, "stature_method", None), assessments=assessments
+    )
+
+
 @dataclass
 class MeasurementBase:
     """The anthropometric values one measurement records, with its alerts."""
@@ -134,26 +179,34 @@ class MeasurementBase:
     alerts: list[AlertDomain]
     observation: str | None = field(default=None, kw_only=True)
 
+    stature_method: StatureMethod | None = field(default=None, kw_only=True)
+    assessments: tuple[AssessmentDomain, ...] | None = field(default=None, kw_only=True)
+
     @classmethod
-    def _base_kwargs(cls, obj) -> dict:
+    def _base_kwargs(
+        cls, obj, assessments: tuple[AssessmentDomain, ...] | None
+    ) -> dict:
         """Copy the shared measurement values off an ORM Measurement."""
         return dict(
             measured_at=obj.measured_at,
             weight_kg=obj.weight_kg,
             height_cm=obj.height_cm,
             bmi=obj.bmi,
-            alerts=[AlertDomain.from_db(a) for a in obj.alerts],
+            alerts=[AlertDomain.from_db(a) for a in by_priority(obj.alerts)],
             observation=obj.observation,
+            **assessment_fields(obj, assessments),
         )
 
     @classmethod
-    def from_db(cls, obj) -> Self:
+    def from_db(
+        cls, obj, assessments: tuple[AssessmentDomain, ...] | None = None
+    ) -> Self:
         """Build from an ORM Measurement with its alerts loaded.
 
         Subclasses that attach context references override this and feed
         ``_base_kwargs`` alongside their own fields.
         """
-        return cls(**cls._base_kwargs(obj))
+        return cls(**cls._base_kwargs(obj, assessments))
 
 
 @dataclass
@@ -171,9 +224,13 @@ class MeasurementDomain:
     created_at: datetime
     alerts: list[AlertDomain]
     observation: str | None = None
+    stature_method: StatureMethod | None = None
+    assessments: tuple[AssessmentDomain, ...] | None = None
 
     @classmethod
-    def from_db(cls, obj) -> "MeasurementDomain":
+    def from_db(
+        cls, obj, assessments: tuple[AssessmentDomain, ...] | None = None
+    ) -> "MeasurementDomain":
         """Build a MeasurementDomain from ORM."""
         return cls(
             id=obj.id,
@@ -185,8 +242,9 @@ class MeasurementDomain:
             bmi=obj.bmi,
             measured_at=obj.measured_at,
             created_at=obj.created_at,
-            alerts=[AlertDomain.from_db(a) for a in obj.alerts],
+            alerts=[AlertDomain.from_db(a) for a in by_priority(obj.alerts)],
             observation=obj.observation,
+            **assessment_fields(obj, assessments),
         )
 
 
@@ -204,6 +262,8 @@ class MeasurementListingParams:
     min_age: int | None = None
     max_age: int | None = None
     sort_order: MeasurementSortOrder = MeasurementSortOrder.DATE_DESC
+    indicator: Indicator | None = None
+    classification: str | None = None
 
     def __post_init__(self) -> None:
         self.city = normalize_optional_str(self.city)
@@ -255,10 +315,12 @@ class MeasurementSummaryDomain(MeasurementBase):
     establishment: EstablishmentRefDomain
 
     @classmethod
-    def from_db(cls, obj) -> "MeasurementSummaryDomain":
+    def from_db(
+        cls, obj, assessments: tuple[AssessmentDomain, ...] | None = None
+    ) -> "MeasurementSummaryDomain":
         """Build from an ORM Measurement with establishment and alerts loaded."""
         return cls(
-            **cls._base_kwargs(obj),
+            **cls._base_kwargs(obj, assessments),
             id=obj.id,
             establishment=EstablishmentRefDomain.from_db(obj.establishment),
         )
@@ -285,10 +347,12 @@ class MeasurementListItemDomain(MeasurementBase):
     responsible: ResponsibleRefDomain
 
     @classmethod
-    def from_db(cls, obj) -> "MeasurementListItemDomain":
+    def from_db(
+        cls, obj, assessments: tuple[AssessmentDomain, ...] | None = None
+    ) -> "MeasurementListItemDomain":
         """Build a listing item from an ORM Measurement with loaded relations."""
         return cls(
-            **cls._base_kwargs(obj),
+            **cls._base_kwargs(obj, assessments),
             id=obj.id,
             subject=SubjectRefDomain.from_db(obj.subject),
             establishment=EstablishmentRefDomain.from_db(obj.establishment),
