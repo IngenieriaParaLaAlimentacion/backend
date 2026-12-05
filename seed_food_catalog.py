@@ -9,6 +9,8 @@ from uuid import UUID
 from app.config.logging import setup_logging
 from app.db.unit_of_work import UnitOfWork
 from app.domain.food_catalog import (
+    HOUSEHOLD_MEASURES,
+    EntryMeasure,
     EquivalenceKind,
     EquivalenceMatchType,
     MeasurementUnit,
@@ -17,6 +19,7 @@ from app.domain.food_catalog import (
 from app.models.food_catalog.food import Food
 from app.models.food_catalog.food_category import FoodCategory
 from app.models.food_catalog.food_equivalence import FoodEquivalence
+from app.models.food_catalog.food_measure_weight import FoodMeasureWeight
 from app.models.food_catalog.food_nutrient_value import FoodNutrientValue
 from app.models.food_catalog.gapa_food_category import GapaFoodCategory
 from app.models.food_catalog.nutrient import Nutrient
@@ -229,6 +232,57 @@ async def seed_food_equivalences(
     logger.info(f"Seeded {count} food equivalences")
 
 
+async def seed_food_measure_weights(
+    uow: UnitOfWork,
+    food_code_to_id: dict[str, UUID],
+) -> None:
+    """Upsert food_measure_weights by (food_id, measure).
+
+    Raises:
+        KeyError: a row names a food code the catalog does not have.
+        ValueError: a row's measure is not a household measure.
+    """
+    existing = {
+        (w.food_id, w.measure): w for w in await uow.food_measure_weight_repo.get_all()
+    }
+    count = 0
+
+    # The CSV also carries a `notes` column for reviewers; the table has no
+    # counterpart, so it is not read here.
+    for row in _read_csv("food_measure_weights.csv"):
+        food_id = food_code_to_id[row["food_code"]]
+        measure = EntryMeasure(row["measure"])
+        # Checked here, before the DB CHECK, so the failure names the CSV row.
+        if measure not in HOUSEHOLD_MEASURES:
+            raise ValueError(
+                f"{row['food_code']}: {measure} is not a household measure"
+            )
+        grams = Decimal(row["grams"])
+        match_type = EquivalenceMatchType(row["match_type"])
+
+        weight = existing.get((food_id, measure))
+        if weight:
+            weight.grams = grams
+            weight.source = row["source"]
+            weight.source_ref = row["source_ref"]
+            weight.match_type = match_type
+            await uow.food_measure_weight_repo.update(weight)
+        else:
+            weight = FoodMeasureWeight(
+                id=uuid.uuid4(),
+                food_id=food_id,
+                measure=measure,
+                grams=grams,
+                source=row["source"],
+                source_ref=row["source_ref"],
+                match_type=match_type,
+            )
+            await uow.food_measure_weight_repo.create(weight)
+        count += 1
+
+    logger.info(f"Seeded {count} food measure weights")
+
+
 async def seed_food_catalog() -> None:
     async with UnitOfWork() as uow:
         try:
@@ -238,6 +292,7 @@ async def seed_food_catalog() -> None:
             food_ids = await seed_foods(uow, category_ids, gapa_category_ids)
             await seed_food_nutrient_values(uow, food_ids, nutrient_ids)
             await seed_food_equivalences(uow, food_ids)
+            await seed_food_measure_weights(uow, food_ids)
             await uow.commit()
             logger.info("Food catalog seed complete")
         except Exception:

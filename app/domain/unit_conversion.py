@@ -1,9 +1,10 @@
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from decimal import ROUND_HALF_EVEN, Decimal
 from enum import Enum, StrEnum
 from typing import NamedTuple, assert_never
 
-from app.domain.food_catalog import MeasurementUnit
+from app.domain.food_catalog import HOUSEHOLD_MEASURES, EntryMeasure, MeasurementUnit
 from app.domain.printed_quantity import MAX_LINE_QUANTITY
 from app.domain.printed_unit import PrintedUnit, normalize_printed_unit
 
@@ -20,18 +21,36 @@ class ConversionFailure(StrEnum):
 class ConversionFactors:
     """A food's known equivalences; None means the food has none of that kind.
 
+    ``measure_grams`` holds the grams one household measure of the food weighs,
+    for the household measures the food has its own value for.
+
     Raises:
-        ValueError: a factor is given and is not positive.
+        ValueError: a factor is given and is not positive, or ``measure_grams``
+            holds a measure that is not a household one.
     """
 
     density_g_ml: Decimal | None = None
     unit_weight_g: Decimal | None = None
+    # Excluded from the hash: a dict is unhashable, and the two scalar factors
+    # already tell most foods apart.
+    measure_grams: Mapping[EntryMeasure, Decimal] = field(
+        default_factory=dict, hash=False
+    )
 
     def __post_init__(self) -> None:
         for name in ("density_g_ml", "unit_weight_g"):
             value = getattr(self, name)
             if value is not None and value <= 0:
                 raise ValueError(f"{name} must be positive, got {value}")
+        for measure, grams in self.measure_grams.items():
+            if measure not in HOUSEHOLD_MEASURES:
+                raise ValueError(
+                    f"measure_grams only holds household measures, got {measure}"
+                )
+            if grams <= 0:
+                raise ValueError(
+                    f"measure_grams[{measure}] must be positive, got {grams}"
+                )
 
 
 @dataclass(frozen=True)

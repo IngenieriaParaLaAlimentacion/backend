@@ -29,6 +29,40 @@ class EquivalenceMatchType(StrEnum):
     FAMILY = "family"
 
 
+class EntryMeasure(StrEnum):
+    """A measure a food movement line can be entered in.
+
+    ``kilogramos``, ``litros`` and ``unidades`` share their value with
+    ``MeasurementUnit``, so ``EntryMeasure(base_unit.value)`` is a food's own
+    base unit as a measure.
+    """
+
+    GRAMOS = "gramos"
+    KILOGRAMOS = "kilogramos"
+    MILILITROS = "mililitros"
+    LITROS = "litros"
+    UNIDADES = "unidades"
+    TAZA = "taza"
+    VASO = "vaso"
+    CUCHARON = "cucharon"
+    CUCHARADA = "cucharada"
+    CUCHARA_POSTRE = "cuchara_postre"
+    CUCHARADITA = "cucharadita"
+
+
+# The measures whose grams may come from a per-food row in food_measure_weights.
+HOUSEHOLD_MEASURES: frozenset[EntryMeasure] = frozenset(
+    {
+        EntryMeasure.TAZA,
+        EntryMeasure.VASO,
+        EntryMeasure.CUCHARON,
+        EntryMeasure.CUCHARADA,
+        EntryMeasure.CUCHARA_POSTRE,
+        EntryMeasure.CUCHARADITA,
+    }
+)
+
+
 class NutrientGroup(StrEnum):
     """Which of SARA 2's two composition tables a nutrient belongs to."""
 
