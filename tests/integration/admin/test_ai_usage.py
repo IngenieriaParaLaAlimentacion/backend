@@ -9,9 +9,9 @@ from pydantic import SecretStr
 
 from app.core.dependencies import get_llm_client
 from app.core.interfaces.llm_client import ILlmClient
+from app.db.recorders import AiUsageRecorder
 from app.domain.ai import AiFeature, LlmKeyUsage
 from app.models.platform import AiUsageRecord
-from app.services.llm.ai_usage_recorder import AiUsageRecorder
 from app.services.llm.openrouter_llm_client import OpenRouterLlmClient
 from app.utils.dates import ARGENTINA_TZ, today_in_argentina
 from tests.integration.urls import ADMIN_AI_KEY_URL, ADMIN_AI_USAGE_URL

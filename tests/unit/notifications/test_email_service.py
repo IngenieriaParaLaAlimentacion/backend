@@ -7,12 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config.settings import settings
+from app.core.interfaces.email_delivery_recorder import IEmailDeliveryRecorder
 from app.domain.mail import EmailErrorType
 from app.domain.user import UserRole
 from app.exceptions.domain_exceptions import EmailDeliveryError
 from app.main import app
 from app.services.email_service import (
-    _record_delivery,
     build_invite_deeplink,
     build_recovery_deeplink,
     check_smtp_connection,
@@ -49,9 +49,9 @@ def smtp_enabled_no_tls(monkeypatch):
     monkeypatch.setattr(settings, "smtp_use_tls", False)
     monkeypatch.setattr(settings, "smtp_username", None)
     monkeypatch.setattr(settings, "smtp_password", None)
-    record_delivery = AsyncMock()
-    monkeypatch.setattr("app.services.email_service._record_delivery", record_delivery)
-    return record_delivery
+    recorder = AsyncMock(spec=IEmailDeliveryRecorder)
+    monkeypatch.setattr("app.services.email_service._delivery_recorder", recorder)
+    return recorder.record
 
 
 class TestBuildRecoveryDeeplink:
@@ -444,30 +444,15 @@ class TestDeliveryOutcome:
 
         smtp_enabled_no_tls.assert_awaited_once_with(EmailErrorType.CONNECTION)
 
-    async def test_nothing_is_recorded_when_delivery_is_disabled(self, smtp_disabled):
-        with patch(
-            "app.services.email_service._record_delivery", new_callable=AsyncMock
-        ) as record_delivery:
-            await send_recovery_email("a@b.c", _LINK, _EXPIRES_AT)
-
-        record_delivery.assert_not_called()
-
-    async def test_failure_to_record_is_logged_and_never_raised(
-        self, monkeypatch, caplog
+    async def test_nothing_is_recorded_when_delivery_is_disabled(
+        self, monkeypatch, smtp_disabled
     ):
-        class BrokenUnitOfWork:
-            async def __aenter__(self):
-                raise ConnectionError("database down")
+        recorder = AsyncMock(spec=IEmailDeliveryRecorder)
+        monkeypatch.setattr("app.services.email_service._delivery_recorder", recorder)
 
-            async def __aexit__(self, *args):
-                return False
+        await send_recovery_email("a@b.c", _LINK, _EXPIRES_AT)
 
-        monkeypatch.setattr("app.services.email_service.UnitOfWork", BrokenUnitOfWork)
-
-        with caplog.at_level("WARNING", logger="app.services.email_service"):
-            await _record_delivery(None)
-
-        assert "ConnectionError" in caplog.text
+        recorder.record.assert_not_called()
 
 
 def _fake_smtp(connect_error: Exception | None = None) -> MagicMock:

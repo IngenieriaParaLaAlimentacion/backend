@@ -7,6 +7,7 @@ from jose import JWTError, jwt
 from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.security import decode_token
+from app.db.recorders import AiUsageRecorder, EmailDeliveryRecorder
 from app.db.unit_of_work import UnitOfWork
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
@@ -21,6 +22,7 @@ from app.services.analytics_service import AnalyticsService
 from app.services.auth.auth_service import AuthService
 from app.services.auth.user_service import UserService
 from app.services.cloudflare_storage.r2_object_storage import R2ObjectStorage
+from app.services.email_service import configure_delivery_recorder
 from app.services.establishments.establishment_dashboard_service import (
     EstablishmentDashboardService,
 )
@@ -31,7 +33,6 @@ from app.services.food_intakes.receipt_intake_service import ReceiptIntakeServic
 from app.services.food_outflows.food_outflow_service import FoodOutflowService
 from app.services.food_stock.food_stock_service import FoodStockService
 from app.services.health_service import HealthService
-from app.services.llm.ai_usage_recorder import AiUsageRecorder
 from app.services.llm.openrouter_llm_client import OpenRouterLlmClient
 from app.services.measurements.measurement_service import MeasurementService
 from app.services.notifications.device_service import DeviceService
@@ -57,6 +58,10 @@ from app.services.surveys.survey_service import SurveyService
 # form-encoded username/password to the tokenUrl, which doesn't match this API's
 # JSON login contract (email/password/device_id) and always fails.
 _http_bearer_scheme = HTTPBearer(auto_error=False)
+
+# Wired here, where every app import passes, so that deliveries are recorded
+# whether or not the application lifespan runs (as with the test client).
+configure_delivery_recorder(EmailDeliveryRecorder())
 
 
 async def oauth2_scheme(

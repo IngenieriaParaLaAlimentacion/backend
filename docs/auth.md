@@ -245,8 +245,9 @@ Admins and superadmin can also check email delivery with `GET /api/v1/admin/mail
   error, and the check can take up to 10 seconds.
 - `last_delivery`: when an email was last sent and when one last failed, with its
   `error_type`. Every delivery through `_send_email` (`app/services/email_service.py`)
-  updates `platform_settings` in a transaction of its own, so a failure is kept even when
-  the request rolls back. Neither the number of emails nor their recipients are stored.
+  updates `platform_settings` through `EmailDeliveryRecorder` (`app/db/recorders.py`), in
+  a transaction of its own bounded to 5 seconds, so a failure is kept even when the
+  request rolls back, and a busy connection pool delays the request only briefly. Neither the number of emails nor their recipients are stored.
 
 `error_type` is one of `authentication`, `timeout`, `rejected` (sender, recipient or
 message refused), `connection` and `other`.

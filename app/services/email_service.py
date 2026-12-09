@@ -9,7 +9,7 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoes
 
 from app.config.log_masking import mask_email
 from app.config.settings import settings
-from app.db.unit_of_work import UnitOfWork
+from app.core.interfaces.email_delivery_recorder import IEmailDeliveryRecorder
 from app.domain.mail import EmailErrorType
 from app.domain.user import BACKOFFICE_ROLES, UserRole
 from app.exceptions.domain_exceptions import EmailDeliveryError
@@ -99,24 +99,20 @@ def _classify_smtp_error(exc: BaseException) -> EmailErrorType:
     return EmailErrorType.OTHER
 
 
-async def _record_delivery(error_type: EmailErrorType | None) -> None:
-    """Save the outcome of a delivery: a success when ``error_type`` is None.
+class _NoDeliveryRecorder(IEmailDeliveryRecorder):
+    """Recorder used until one is configured: keeps nothing."""
 
-    A failure to save is logged and swallowed.
-    """
-    # Its own transaction: the outcome stays saved even when the request that
-    # sent the email rolls back.
-    try:
-        async with UnitOfWork() as uow:
-            repo = uow.platform_settings_repo
-            if error_type is None:
-                await repo.record_email_success()
-            else:
-                await repo.record_email_failure(error_type)
-            await uow.commit()
-    except Exception as exc:
-        # Losing the outcome must never fail the email or its request.
-        logger.warning("Email delivery outcome not saved: %s", type(exc).__name__)
+    async def record(self, error_type: EmailErrorType | None) -> None:
+        return None
+
+
+_delivery_recorder: IEmailDeliveryRecorder = _NoDeliveryRecorder()
+
+
+def configure_delivery_recorder(recorder: IEmailDeliveryRecorder) -> None:
+    """Set where the outcome of every delivery is recorded."""
+    global _delivery_recorder
+    _delivery_recorder = recorder
 
 
 async def _send_email(
@@ -161,11 +157,11 @@ async def _send_email(
         )
     except _SMTP_ERRORS as exc:
         logger.exception("%s email delivery failed", log_label)
-        await _record_delivery(_classify_smtp_error(exc))
+        await _delivery_recorder.record(_classify_smtp_error(exc))
         if raise_on_failure:
             raise EmailDeliveryError() from exc
     else:
-        await _record_delivery(None)
+        await _delivery_recorder.record(None)
 
 
 async def check_smtp_connection() -> EmailErrorType | None:

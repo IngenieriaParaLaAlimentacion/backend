@@ -46,6 +46,7 @@ app/
   db/
     database.py                  # Async SQLAlchemy engine and session factory
     unit_of_work.py              # Unit of work used by the services
+    recorders.py                 # DB-backed recorders of AI usage and email deliveries
   exceptions/                    # Domain exceptions and their HTTP handlers
   reference_data/                # Reference datasets (CSV, WHO tables) and seeding helpers
   templates/, static/            # Email and PDF report templates and assets
@@ -72,7 +73,7 @@ tests/
 
 **`core/`**: Cross-cutting infrastructure: the ports that services depend on (`core/interfaces/`), FastAPI dependencies, security and rate limiting.
 
-**`db/`**: Engine, session factory and unit of work. Used by the repositories, the services through the unit of work, and Alembic.
+**`db/`**: Engine, session factory, unit of work, and the recorders that save AI usage and email delivery outcomes in a transaction of their own (`recorders.py`, behind the `IAiUsageRecorder` and `IEmailDeliveryRecorder` ports). Used by the repositories, the services through the unit of work and the ports, and Alembic.
 
 **`config/`**: Application settings (`settings.py`) and observability configuration.
 
@@ -114,7 +115,7 @@ through environment configuration. Hosting-provider restriction is optional;
 request price caps remain zero.
 
 Every billed OpenRouter attempt made with a usage context is recorded in
-`ai_usage_records` by `AiUsageRecorder` (`app/services/llm/ai_usage_recorder.py`), in a
+`ai_usage_records` by `AiUsageRecorder` (`app/db/recorders.py`), in a
 transaction of its own; a failure to record is logged and never fails the request.
 
 Services call centralized establishment-access helpers explicitly before scoped
