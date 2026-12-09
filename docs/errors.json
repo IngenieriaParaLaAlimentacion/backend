@@ -13,6 +13,12 @@
       "description": "Raised when inviting an address that already has a pending invitation."
     },
     {
+      "type": "/errors/ai/disabled",
+      "status": 403,
+      "exception": "AiDisabledError",
+      "description": "Raised when an AI feature is used while an admin has turned AI off."
+    },
+    {
       "type": "/errors/ai/quota-exhausted",
       "status": 429,
       "exception": "AiQuotaExhaustedError",
@@ -205,6 +211,12 @@
       "description": "Raised when the target user's role is not valid for the operation."
     },
     {
+      "type": "/errors/mail/disabled",
+      "status": 409,
+      "exception": "MailDisabledError",
+      "description": "Raised when the mail server is checked while email delivery is disabled by configuration."
+    },
+    {
       "type": "/errors/no-fields-to-update",
       "status": 400,
       "exception": "EmptyUpdateRequestError",
@@ -353,6 +365,12 @@
       "status": 503,
       "exception": "ServiceNotReadyError",
       "description": "Raised when a dependency the service needs to serve requests is down."
+    },
+    {
+      "type": "/errors/storage/unavailable",
+      "status": 503,
+      "exception": "StorageUnavailableError",
+      "description": "Raised when external storage cannot be listed or changed."
     },
     {
       "type": "/errors/subject-already-exists",

@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import aiosmtplib
@@ -7,12 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config.settings import settings
+from app.core.interfaces.email_delivery_recorder import IEmailDeliveryRecorder
+from app.domain.mail import EmailErrorType
 from app.domain.user import UserRole
 from app.exceptions.domain_exceptions import EmailDeliveryError
 from app.main import app
 from app.services.email_service import (
     build_invite_deeplink,
     build_recovery_deeplink,
+    check_smtp_connection,
     send_access_granted_email,
     send_creation_denied_email,
     send_establishment_created_email,
@@ -46,6 +49,9 @@ def smtp_enabled_no_tls(monkeypatch):
     monkeypatch.setattr(settings, "smtp_use_tls", False)
     monkeypatch.setattr(settings, "smtp_username", None)
     monkeypatch.setattr(settings, "smtp_password", None)
+    recorder = AsyncMock(spec=IEmailDeliveryRecorder)
+    monkeypatch.setattr("app.services.email_service._delivery_recorder", recorder)
+    return recorder.record
 
 
 class TestBuildRecoveryDeeplink:
@@ -380,3 +386,110 @@ class TestEmailLogo:
 
         assert response.status_code == 200
         assert response.headers["content-type"] == "image/png"
+
+
+class TestDeliveryOutcome:
+    async def test_a_sent_email_is_recorded_as_a_success(self, smtp_enabled_no_tls):
+        with patch(
+            "app.services.email_service.aiosmtplib.send", new_callable=AsyncMock
+        ):
+            await send_recovery_email("a@b.c", _LINK, _EXPIRES_AT)
+
+        smtp_enabled_no_tls.assert_awaited_once_with(None)
+
+    @pytest.mark.parametrize(
+        ("error", "error_type"),
+        [
+            (
+                aiosmtplib.SMTPAuthenticationError(535, "bad credentials"),
+                EmailErrorType.AUTHENTICATION,
+            ),
+            # Also a connect error: the timeout must win.
+            (aiosmtplib.SMTPConnectTimeoutError("timed out"), EmailErrorType.TIMEOUT),
+            (TimeoutError(), EmailErrorType.TIMEOUT),
+            (aiosmtplib.SMTPRecipientsRefused([]), EmailErrorType.REJECTED),
+            (
+                aiosmtplib.SMTPSenderRefused(550, "denied", "no-reply@tpp.com"),
+                EmailErrorType.REJECTED,
+            ),
+            (aiosmtplib.SMTPConnectError("refused"), EmailErrorType.CONNECTION),
+            (ConnectionRefusedError(), EmailErrorType.CONNECTION),
+            (aiosmtplib.SMTPNotSupported("no STARTTLS"), EmailErrorType.OTHER),
+        ],
+    )
+    async def test_a_failed_email_is_recorded_with_its_kind(
+        self, smtp_enabled_no_tls, error, error_type
+    ):
+        with patch(
+            "app.services.email_service.aiosmtplib.send",
+            new_callable=AsyncMock,
+            side_effect=error,
+        ):
+            await send_recovery_email("a@b.c", _LINK, _EXPIRES_AT)
+
+        smtp_enabled_no_tls.assert_awaited_once_with(error_type)
+
+    async def test_failure_is_recorded_before_the_invite_raises(
+        self, smtp_enabled_no_tls
+    ):
+        with (
+            patch(
+                "app.services.email_service.aiosmtplib.send",
+                new_callable=AsyncMock,
+                side_effect=aiosmtplib.SMTPConnectError("refused"),
+            ),
+            pytest.raises(EmailDeliveryError),
+        ):
+            await send_invite_email("a@b.c", _LINK, _EXPIRES_AT)
+
+        smtp_enabled_no_tls.assert_awaited_once_with(EmailErrorType.CONNECTION)
+
+    async def test_nothing_is_recorded_when_delivery_is_disabled(
+        self, monkeypatch, smtp_disabled
+    ):
+        recorder = AsyncMock(spec=IEmailDeliveryRecorder)
+        monkeypatch.setattr("app.services.email_service._delivery_recorder", recorder)
+
+        await send_recovery_email("a@b.c", _LINK, _EXPIRES_AT)
+
+        recorder.record.assert_not_called()
+
+
+def _fake_smtp(connect_error: Exception | None = None) -> MagicMock:
+    """An aiosmtplib.SMTP double whose connect fails with ``connect_error``."""
+    smtp = MagicMock()
+    smtp.connect = AsyncMock(side_effect=connect_error)
+    smtp.quit = AsyncMock()
+    smtp.is_connected = True
+    return smtp
+
+
+class TestCheckSmtpConnection:
+    async def test_reachable_server_connects_with_the_delivery_settings(
+        self, smtp_enabled_no_tls, monkeypatch
+    ):
+        monkeypatch.setattr(settings, "smtp_username", "mailer")
+        monkeypatch.setattr(settings, "smtp_password", "secret")
+        smtp = _fake_smtp()
+
+        with patch(
+            "app.services.email_service.aiosmtplib.SMTP", return_value=smtp
+        ) as smtp_class:
+            result = await check_smtp_connection()
+
+        assert result is None
+        kwargs = smtp_class.call_args.kwargs
+        assert (kwargs["username"], kwargs["password"]) == ("mailer", "secret")
+        smtp.quit.assert_awaited_once()
+
+    async def test_failure_returns_its_kind_and_closes_the_connection(
+        self, smtp_enabled_no_tls
+    ):
+        smtp = _fake_smtp(aiosmtplib.SMTPAuthenticationError(535, "bad credentials"))
+        smtp.quit.side_effect = aiosmtplib.SMTPServerDisconnected("gone")
+
+        with patch("app.services.email_service.aiosmtplib.SMTP", return_value=smtp):
+            result = await check_smtp_connection()
+
+        assert result is EmailErrorType.AUTHENTICATION
+        smtp.close.assert_called_once()

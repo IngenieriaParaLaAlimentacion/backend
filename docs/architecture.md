@@ -46,6 +46,7 @@ app/
   db/
     database.py                  # Async SQLAlchemy engine and session factory
     unit_of_work.py              # Unit of work used by the services
+    recorders.py                 # DB-backed recorders of AI usage and email deliveries
   exceptions/                    # Domain exceptions and their HTTP handlers
   reference_data/                # Reference datasets (CSV, WHO tables) and seeding helpers
   templates/, static/            # Email and PDF report templates and assets
@@ -72,7 +73,7 @@ tests/
 
 **`core/`**: Cross-cutting infrastructure: the ports that services depend on (`core/interfaces/`), FastAPI dependencies, security and rate limiting.
 
-**`db/`**: Engine, session factory and unit of work. Used by the repositories, the services through the unit of work, and Alembic.
+**`db/`**: Engine, session factory, unit of work, and the recorders that save AI usage and email delivery outcomes in a transaction of their own (`recorders.py`, behind the `IAiUsageRecorder` and `IEmailDeliveryRecorder` ports). Used by the repositories, the services through the unit of work and the ports, and Alembic.
 
 **`config/`**: Application settings (`settings.py`) and observability configuration.
 
@@ -101,7 +102,9 @@ The platform's product modules are implemented by these code modules (one folder
 | Integration | Used by |
 |---|---|
 | OpenRouter structured/vision completions | Receipt extraction, recipe selection and writing, and report text |
-| Cloudflare R2 (object storage) | Receipt photos |
+| OpenRouter key endpoint | Key spending for the admin panel |
+| Cloudflare R2 (object storage) | Receipt photos; usage and cleanup from the admin panel |
+| SMTP server | System emails; on-demand connection check and last delivery outcome for the admin panel |
 
 All external API calls are orchestrated by the services layer. Credentials are never exposed to clients.
 
@@ -111,8 +114,14 @@ does not prevent startup or non-inference operations. Select workload models
 through environment configuration. Hosting-provider restriction is optional;
 request price caps remain zero.
 
+Every completed OpenRouter response made with a usage context is recorded in
+`ai_usage_records` by `AiUsageRecorder` (`app/db/recorders.py`), in a
+transaction of its own; a failure to record is logged and never fails the request.
+Failed attempts that were retried, and responses cut by the completion deadline, are
+not recorded.
+
 Services call centralized establishment-access helpers explicitly before scoped
-work. Routes parse and delegate, and do not duplicate those permission rules.
+work, and `check_ai_enabled` before any LLM call (see `docs/auth.md`, Platform administration). Routes parse and delegate, and do not duplicate those permission rules.
 
 ## Deployment
 

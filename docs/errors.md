@@ -28,6 +28,7 @@ to the first list index), never its value.
 |---|---|---|---|
 | `/errors/account-pending-validation` | 403 | `PendingValidationError` | Exception raised when a user attempts to log in with a pending account. |
 | `/errors/admin/invite-already-pending` | 409 | `InvitePendingError` | Raised when inviting an address that already has a pending invitation. |
+| `/errors/ai/disabled` | 403 | `AiDisabledError` | Raised when an AI feature is used while an admin has turned AI off. |
 | `/errors/ai/quota-exhausted` | 429 | `AiQuotaExhaustedError` | Inference is temporarily blocked by a provider usage limit. |
 | `/errors/ai/unavailable` | 503 | `AiUnavailableError` | An eligible AI processing endpoint is currently unavailable. |
 | `/errors/auth/invalid-recovery-token` | 401 | `InvalidRecoveryTokenError` | Raised when a password recovery token is unusable. |
@@ -60,6 +61,7 @@ to the first list index), never its value.
 | `/errors/invalid-survey-response` | 400 | `InvalidSurveyResponseError` | Exception raised when submitted answers fail validation, or the payload names an entity that does not match the survey's response target. |
 | `/errors/invalid-survey-structure` | 400 | `InvalidSurveyStructureError` | Exception raised when a survey's questions or options are inconsistent. |
 | `/errors/invalid-user-role` | 400 | `InvalidUserRoleError` | Raised when the target user's role is not valid for the operation. |
+| `/errors/mail/disabled` | 409 | `MailDisabledError` | Raised when the mail server is checked while email delivery is disabled by configuration. |
 | `/errors/no-fields-to-update` | 400 | `EmptyUpdateRequestError` | Exception raised when an update has no attributes to be updated. |
 | `/errors/not-resource-owner` | 403 | `NotResourceOwnerError` | Raised when a non-admin acts on a resource somebody else created. |
 | `/errors/notification-configuration-invalid` | 503 | `NotificationConfigurationError` | Raised when scheduled notifications are not fully configured. |
@@ -85,6 +87,7 @@ to the first list index), never its value.
 | `/errors/recipes/scale-too-small` | 409 | `RecipeScaleTooSmallError` | Scaling would round a required ingredient down to zero. |
 | `/errors/role-not-allowed` | 403 | `RoleNotAllowedError` | Raised when the actor's role is not permitted to perform the operation. |
 | `/errors/service-not-ready` | 503 | `ServiceNotReadyError` | Raised when a dependency the service needs to serve requests is down. |
+| `/errors/storage/unavailable` | 503 | `StorageUnavailableError` | Raised when external storage cannot be listed or changed. |
 | `/errors/subject-already-exists` | 409 | `SubjectAlreadyExistsError` | Exception raised when trying to register a subject with an existing DNI. |
 | `/errors/subject-not-found` | 404 | `SubjectNotFoundError` | Exception raised when a subject cannot be found. |
 | `/errors/survey-already-exists` | 409 | `SurveyAlreadyExistsError` | Exception raised when a survey name collides with an existing one. |

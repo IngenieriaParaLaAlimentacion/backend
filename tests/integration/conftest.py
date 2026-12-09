@@ -237,6 +237,8 @@ async def clean_db(app):
     async with engine.begin() as conn:
         tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
         await conn.execute(text(f"TRUNCATE TABLE {tables} CASCADE"))
+        # The migrations insert this singleton row and the app expects it.
+        await conn.execute(text("INSERT INTO platform_settings (id) VALUES (1)"))
 
     yield
 

@@ -12,6 +12,7 @@ import structlog
 from pydantic import BaseModel, ValidationError
 
 from app.core.interfaces.llm_client import ILlmClient
+from app.domain.ai import AiUsageContext
 from app.domain.food_catalog import MeasurementUnit
 from app.domain.nutrition import FoodComposition, RecipeRequest, StockedFood
 from app.exceptions.domain_exceptions import (
@@ -93,9 +94,15 @@ def writing_response_schema() -> dict:
 
 
 class RecipeGenerator:
-    def __init__(self, llm: ILlmClient | None, nutrition_service: NutritionService):
+    def __init__(
+        self,
+        llm: ILlmClient | None,
+        nutrition_service: NutritionService,
+        usage_context: AiUsageContext | None = None,
+    ):
         self.llm = llm
         self.nutrition_service = nutrition_service
+        self.usage_context = usage_context
 
     @staticmethod
     def _fail(stage: str, reason: str, failures: list[str] | None = None) -> NoReturn:
@@ -130,6 +137,7 @@ class RecipeGenerator:
                 response_schema=writing_response_schema()
                 if schema is WritingBatch
                 else schema.model_json_schema(),
+                usage_context=self.usage_context,
             )
             return parser.model_validate(result)
         except (LlmQuotaExhaustedError, LlmUnavailableError):
