@@ -244,19 +244,22 @@ was never saved are counted and cleaned too.
 
 All three answer `503 storage/unavailable` when the bucket cannot be reached.
 
-Admins and superadmin can also check email delivery with `GET /api/v1/admin/mail`:
+Admins and superadmins can also follow email delivery:
 
-- `enabled`: whether `SMTP_ENABLED` is on. When it is off, nothing is sent and the mail
-  server is not contacted, so `check` is `null`.
-- `check`: when delivery is on, the endpoint connects and logs in to the mail server with
-  the delivery settings, without sending anything, and reports `reachable`, `checked_at`
-  and `error_type`. A server that does not answer is reported in the body, not as an
-  error, and the check can take up to 10 seconds.
-- `last_delivery`: when an email was last sent and when one last failed, with its
-  `error_type`. Every delivery through `_send_email` (`app/services/email_service.py`)
-  updates `platform_settings` through `EmailDeliveryRecorder` (`app/db/recorders.py`), in
-  a transaction of its own bounded to 5 seconds, so a failure is kept even when the
-  request rolls back, and a busy connection pool delays the request only briefly. Neither the number of emails nor their recipients are stored.
+- `GET /api/v1/admin/mail`: never contacts the mail server.
+  - `enabled`: whether `SMTP_ENABLED` is on. When it is off, nothing is sent.
+  - `last_delivery`: when an email was last sent and when one last failed, with its
+    `error_type`. Every delivery through `_send_email` (`app/services/email_service.py`)
+    updates `platform_settings` through `EmailDeliveryRecorder` (`app/db/recorders.py`),
+    in a transaction of its own bounded to 5 seconds, so a failure is kept even when the
+    request rolls back, and a busy connection pool delays the request only briefly.
+    Neither the number of emails nor their recipients are stored.
+- `POST /api/v1/admin/mail/check`: connects and logs in to the mail server with the
+  delivery settings, without sending anything, and reports `reachable`, `checked_at` and
+  `error_type`. A server that does not answer is reported in the body, not as an error,
+  and the check can take up to 10 seconds. With `SMTP_ENABLED` off it answers
+  `409 mail/disabled` without contacting the server. It runs only on demand, so loading
+  the admin panel never logs in to the mail provider.
 
 `error_type` is one of `authentication`, `timeout`, `rejected` (sender, recipient or
 message refused), `connection` and `other`.

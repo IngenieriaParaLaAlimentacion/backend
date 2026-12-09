@@ -37,11 +37,7 @@ class SmtpCheck:
 
 @dataclass(frozen=True)
 class EmailStatus:
-    """State of email delivery for the admin panel.
-
-    ``check`` is None when email delivery is disabled by configuration.
-    """
+    """State of email delivery for the admin panel."""
 
     enabled: bool
-    check: SmtpCheck | None
     last_delivery: EmailDeliveryStatus

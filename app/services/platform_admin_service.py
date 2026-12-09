@@ -17,6 +17,7 @@ from app.exceptions.domain_exceptions import (
     AiUnavailableError,
     InvalidDateRangeError,
     LlmUnavailableError,
+    MailDisabledError,
 )
 from app.services.email_service import check_smtp_connection
 from app.utils.dates import ARGENTINA_TZ, today_in_argentina
@@ -105,21 +106,25 @@ class PlatformAdminService:
             raise AiUnavailableError() from exc
 
     async def get_email_status(self) -> EmailStatus:
-        """Return whether email delivery is enabled, a live check of the mail
-        server and the outcome of the last deliveries.
-
-        The mail server is checked only when delivery is enabled.
-        """
-        check = None
-        if settings.smtp_enabled:
-            error_type = await check_smtp_connection()
-            check = SmtpCheck(
-                reachable=error_type is None,
-                checked_at=datetime.now(UTC),
-                error_type=error_type,
-            )
+        """Return whether email delivery is enabled and the outcome of the last
+        deliveries, without contacting the mail server."""
         return EmailStatus(
             enabled=settings.smtp_enabled,
-            check=check,
             last_delivery=await self.uow.platform_settings_repo.get_email_delivery(),
+        )
+
+    async def check_mail_server(self) -> SmtpCheck:
+        """Connect and log in to the mail server, without sending anything, and
+        return whether it answered.
+
+        Raises:
+            MailDisabledError: email delivery is disabled by configuration.
+        """
+        if not settings.smtp_enabled:
+            raise MailDisabledError()
+        error_type = await check_smtp_connection()
+        return SmtpCheck(
+            reachable=error_type is None,
+            checked_at=datetime.now(UTC),
+            error_type=error_type,
         )

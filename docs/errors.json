@@ -211,6 +211,12 @@
       "description": "Raised when the target user's role is not valid for the operation."
     },
     {
+      "type": "/errors/mail/disabled",
+      "status": 409,
+      "exception": "MailDisabledError",
+      "description": "Raised when the mail server is checked while email delivery is disabled by configuration."
+    },
+    {
       "type": "/errors/no-fields-to-update",
       "status": 400,
       "exception": "EmptyUpdateRequestError",

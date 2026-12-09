@@ -104,7 +104,7 @@ The platform's product modules are implemented by these code modules (one folder
 | OpenRouter structured/vision completions | Receipt extraction, recipe selection and writing, and report text |
 | OpenRouter key endpoint | Key spending for the admin panel |
 | Cloudflare R2 (object storage) | Receipt photos; usage and cleanup from the admin panel |
-| SMTP server | System emails; connection check and last delivery outcome for the admin panel |
+| SMTP server | System emails; on-demand connection check and last delivery outcome for the admin panel |
 
 All external API calls are orchestrated by the services layer. Credentials are never exposed to clients.
 

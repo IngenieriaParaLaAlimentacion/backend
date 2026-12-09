@@ -1353,6 +1353,20 @@ class StorageUnavailableError(BaseError):
         )
 
 
+class MailDisabledError(ConflictError):
+    """Raised when the mail server is checked while email delivery is disabled by
+    configuration."""
+
+    error_type = "mail/disabled"
+
+    def __init__(self):
+        super().__init__(
+            "Email delivery disabled",
+            "Email delivery is disabled by configuration, so the mail server is "
+            "not contacted.",
+        )
+
+
 class NutritionReportMonthNotOverError(UnprocessableEntityError):
     """Raised when a nutrition report is requested for a month that has not ended.
 

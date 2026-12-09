@@ -6,6 +6,8 @@ from app.domain.mail import EmailErrorType
 
 
 class SmtpCheckResponse(BaseModel):
+    """Result of connecting and logging in to the mail server, without sending."""
+
     model_config = ConfigDict(from_attributes=True)
 
     reachable: bool = Field(
@@ -32,14 +34,11 @@ class EmailDeliveryStatusResponse(BaseModel):
 
 
 class EmailStatusResponse(BaseModel):
-    """State of email delivery: configuration, live check and last deliveries."""
+    """State of email delivery: configuration and last deliveries."""
 
     model_config = ConfigDict(from_attributes=True)
 
     enabled: bool = Field(
         description="Whether email delivery is enabled by configuration."
-    )
-    check: SmtpCheckResponse | None = Field(
-        description="Live check of the mail server; None when delivery is disabled."
     )
     last_delivery: EmailDeliveryStatusResponse

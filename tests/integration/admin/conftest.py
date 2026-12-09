@@ -21,6 +21,7 @@ from tests.integration.urls import (
     ADMIN_AI_URL,
     ADMIN_AI_USAGE_URL,
     ADMIN_ESTABLISHMENT_AI_URL,
+    ADMIN_MAIL_CHECK_URL,
     ADMIN_MAIL_URL,
     ADMIN_STORAGE_CLEANUP_URL,
     ADMIN_STORAGE_PREVIEW_URL,
@@ -181,6 +182,10 @@ async def _make_mail_status_request(client, *, headers=None):
     return await client.get(ADMIN_MAIL_URL, headers=headers or {})
 
 
+async def _make_mail_check_request(client, *, headers=None):
+    return await client.post(ADMIN_MAIL_CHECK_URL, headers=headers or {})
+
+
 @pytest.fixture(
     params=[
         pytest.param(_make_list_request, id="GET /admin/users"),
@@ -236,6 +241,7 @@ async def _make_mail_status_request(client, *, headers=None):
         ),
         pytest.param(_make_storage_cleanup_request, id="POST /admin/storage/cleanup"),
         pytest.param(_make_mail_status_request, id="GET /admin/mail"),
+        pytest.param(_make_mail_check_request, id="POST /admin/mail/check"),
     ]
 )
 def any_admin_request(request):
