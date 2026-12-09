@@ -34,7 +34,6 @@ class PlatformSettings(Base):
     updated_at = Column(
         DateTime(timezone=True),
         server_default=func.now(),
-        onupdate=func.now(),
         nullable=False,
     )
     updated_by = Column(
@@ -43,7 +42,7 @@ class PlatformSettings(Base):
         nullable=True,
     )
     # Written by every email delivery; updated_at and updated_by stay with the
-    # admin switches.
+    # admin switches, so updated_at has no onupdate and is set by hand.
     last_email_success_at = Column(DateTime(timezone=True), nullable=True)
     last_email_failure_at = Column(DateTime(timezone=True), nullable=True)
     last_email_failure_type = Column(String, nullable=True)
