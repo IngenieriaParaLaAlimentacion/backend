@@ -225,13 +225,15 @@ was never saved are counted and cleaned too.
 - `GET /api/v1/admin/storage/cleanup-preview`: what a cleanup with the same filter
   (`uploaded_before`, `establishment_id`) would delete. Nothing is deleted.
 - `POST /api/v1/admin/storage/cleanup`: deletes the photos the filter covers and keeps
-  their intakes with `photo_key = null`. With no filter it deletes every photo. Photos
+  their intakes with `photo_key = null`. Deleting every photo takes `{"all": true}`; a
+  body with neither a filter nor `all`, with both, or with an unknown field answers
+  `422` and deletes nothing. Photos
   uploaded in the last 15 minutes are never deleted (nor counted by the preview): their
   intake may still be being saved. Photos are detached from their intakes and committed
   before they are deleted, so a failed delete leaves files that the next cleanup removes,
   never intakes pointing at a missing file.
 
-Both answer `503 storage/unavailable` when the bucket cannot be reached.
+All three answer `503 storage/unavailable` when the bucket cannot be reached.
 
 Admins and superadmin can also check email delivery with `GET /api/v1/admin/mail`:
 

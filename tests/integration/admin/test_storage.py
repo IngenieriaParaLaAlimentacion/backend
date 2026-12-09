@@ -164,9 +164,30 @@ async def test_admin_can_delete_every_photo(
     client, admin_headers, storage_config, photo_intakes
 ):
     response = await client.post(
-        ADMIN_STORAGE_CLEANUP_URL, json={}, headers=admin_headers
+        ADMIN_STORAGE_CLEANUP_URL, json={"all": True}, headers=admin_headers
     )
 
     assert response.json() == {"photos": 3, "bytes": 3 * PHOTO_SIZE, "failed": 0}
     assert _stored_keys(storage_config) == set()
     assert set((await _photo_keys()).values()) == {None}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"establishmentId": "00000000-0000-0000-0000-000000000000"},
+        {"all": True, "uploaded_before": "2020-01-01"},
+    ],
+    ids=["empty", "misspelled_filter", "filter_and_all"],
+)
+async def test_cleanup_without_one_explicit_choice_returns_422_and_deletes_nothing(
+    client, admin_headers, storage_config, photo_intakes, body
+):
+    response = await client.post(
+        ADMIN_STORAGE_CLEANUP_URL, json=body, headers=admin_headers
+    )
+
+    assert response.status_code == 422
+    assert len(_stored_keys(storage_config)) == 3
+    assert None not in set((await _photo_keys()).values())

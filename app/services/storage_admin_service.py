@@ -123,6 +123,8 @@ class StorageAdminService:
         Raises:
             StorageUnavailableError: storage could not be listed or reached.
         """
+        # A snapshot: overlapping cleanups are safe, because detaching keys and
+        # deleting objects are both idempotent.
         photos = await self._select(cleanup_filter)
         keys = [p.key for p in photos]
         # Detached and committed before deleting: a failed delete leaves files

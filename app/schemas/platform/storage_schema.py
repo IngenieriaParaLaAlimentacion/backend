@@ -1,13 +1,19 @@
 from datetime import date
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.storage import PhotoCleanupFilter
 
 
 class PhotoCleanupRequest(BaseModel):
-    """Which receipt photos to delete. With no filter, every photo is deleted."""
+    """Which receipt photos to delete: those a filter covers, or every photo with
+    ``all`` set. Exactly one of the two is required, and unknown fields are
+    rejected."""
+
+    # A misspelled filter must not be dropped silently: the cleanup would then
+    # cover every photo.
+    model_config = ConfigDict(extra="forbid")
 
     uploaded_before: date | None = Field(
         default=None,
@@ -16,6 +22,21 @@ class PhotoCleanupRequest(BaseModel):
     establishment_id: UUID | None = Field(
         default=None, description="Only photos of this establishment."
     )
+    all: bool = Field(
+        default=False,
+        description="Delete every photo. Not allowed together with a filter.",
+    )
+
+    @model_validator(mode="after")
+    def filter_or_all(self) -> "PhotoCleanupRequest":
+        has_filter = (
+            self.uploaded_before is not None or self.establishment_id is not None
+        )
+        if has_filter and self.all:
+            raise ValueError("Send either a filter or all, not both.")
+        if not has_filter and not self.all:
+            raise ValueError("Send a filter, or all set to true to delete every photo.")
+        return self
 
     def to_domain(self) -> PhotoCleanupFilter:
         return PhotoCleanupFilter(

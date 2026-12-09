@@ -59,8 +59,9 @@ async def preview_storage_cleanup(
     response_model=CleanupResponse,
     status_code=status.HTTP_200_OK,
     summary="Clean up storage",
-    description="Deletes from the bucket the receipt photos the filter covers; "
-    "with no filter, every photo. Their food intakes are kept, with no photo. "
+    description="Deletes from the bucket the receipt photos the filter covers, or "
+    "every photo with `all` set to true. A body with neither, with both, or with "
+    "unknown fields is rejected. Their food intakes are kept, with no photo. "
     "Photos uploaded in the last 15 minutes are never deleted, nor counted by the "
     "preview. Accessible by admins only.",
     responses={**AUTH_RESPONSES, **_STORAGE_UNAVAILABLE},

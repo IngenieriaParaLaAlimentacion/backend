@@ -172,7 +172,7 @@ async def _make_storage_preview_request(client, *, headers=None):
 async def _make_storage_cleanup_request(client, *, headers=None):
     return await client.post(
         ADMIN_STORAGE_CLEANUP_URL,
-        json={"establishment_id": None},
+        json={"all": True},
         headers=headers or {},
     )
 
