@@ -109,18 +109,18 @@ async def get_nutrition_report(
     status_code=status.HTTP_201_CREATED,
     summary="Get or generate the monthly nutrition report of an establishment",
     description=(
-        "Returns the nutrition report of the establishment for a calendar month. "
-        "A report that was already generated is returned as saved, without calling "
-        "the AI (200). Otherwise it is calculated, written up by the AI and saved "
-        "(201). A month with no intakes is saved as no data, without calling the AI, "
-        "and asking again calculates it again in case intakes were loaded since (200). "
-        "If the AI fails, the calculated data is still saved and the summary is "
-        "marked unavailable: asking again for that month writes only the summary "
-        "again (200). The current month and future months are rejected (422), and "
-        "a month whose foods have no known conversion to grams answers 409 and is "
-        "not saved. Every call counts toward the user's AI rate limit, even one that "
-        "returns a saved report without calling the AI. Accessible by admins and "
-        "analysts."
+        "Returns the nutrition report of the establishment for a calendar month. A "
+        "report that was already generated is returned as saved, without calling the "
+        "AI (200). Otherwise it is calculated, written up by the AI and saved (201). "
+        "A month with no intakes is saved as no data, without calling the AI, and "
+        "asking again calculates it again in case intakes were loaded since (200). "
+        "If the AI fails or is turned off, the calculated data is still saved and the "
+        "summary is marked unavailable: asking again for that month writes only the "
+        "summary again, once the AI answers and is on (200). The current month and "
+        "future months are rejected (422), and a month whose foods have no known "
+        "conversion to grams answers 409 and is not saved. Every call counts toward "
+        "the user's AI rate limit, even one that returns a saved report without "
+        "calling the AI. Accessible by admins and analysts."
     ),
     responses={
         **AUTH_RESPONSES,

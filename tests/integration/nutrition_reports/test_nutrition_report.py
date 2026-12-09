@@ -30,6 +30,7 @@ from tests.integration.nutrition_reports.helpers import (
     save,
     save_other_establishment,
 )
+from tests.integration.urls import ADMIN_ESTABLISHMENT_AI_URL
 
 ROOT = "/api/v1"
 
@@ -299,6 +300,28 @@ async def test_month_without_intakes_is_saved_as_no_data_without_calling_the_ai(
         None,
     )
     assert report_llm.calls == []
+
+
+async def test_month_with_data_is_saved_without_summary_while_ai_is_off(
+    client, admin_headers, db_establishment, rice_in_march, report_llm
+):
+    ai_url = ADMIN_ESTABLISHMENT_AI_URL.format(establishment_id=db_establishment.id)
+    url = report_url(db_establishment.id, MARCH)
+    await client.put(ai_url, json={"enabled": False}, headers=admin_headers)
+
+    off = await client.put(url, headers=admin_headers)
+    await client.put(ai_url, json={"enabled": True}, headers=admin_headers)
+    back_on = await client.put(url, headers=admin_headers)
+
+    assert off.status_code == 201
+    assert (off.json()["summary_status"], off.json()["summary"]) == (
+        "unavailable",
+        None,
+    )
+    assert off.json()["analysis"] == back_on.json()["analysis"]
+    # The AI is asked only once it is back on.
+    assert len(report_llm.calls) == 1
+    assert back_on.json()["summary_status"] == "generated"
 
 
 async def test_report_with_a_failed_summary_is_written_again_on_the_next_request(

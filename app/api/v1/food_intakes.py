@@ -96,6 +96,8 @@ async def register_food_intake(
         "review and correct. Nothing is stored here — the reviewed lines and the "
         "same image are then submitted to "
         "`POST /food-intakes/from-photo/confirm`.\n\n"
+        "When nothing is detected, the AI fails or an admin turned AI off, the "
+        "proposal has no lines and a message to enter the intake by hand.\n\n"
         "Unsupported image types and oversized files are rejected with `422`."
     ),
     responses={

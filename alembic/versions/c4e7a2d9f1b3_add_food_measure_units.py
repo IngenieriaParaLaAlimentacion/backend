@@ -1,7 +1,7 @@
 """add food measure units
 
 Revision ID: c4e7a2d9f1b3
-Revises: b7f2e4c9a613
+Revises: 27253c7955a3
 Create Date: 2026-12-05 00:00:00.000000
 
 """
@@ -14,7 +14,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision: str = "c4e7a2d9f1b3"
-down_revision: Union[str, Sequence[str], None] = "b7f2e4c9a613"
+down_revision: Union[str, Sequence[str], None] = "27253c7955a3"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

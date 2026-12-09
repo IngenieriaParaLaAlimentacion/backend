@@ -11,11 +11,13 @@ from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.object_storage import IObjectStorage
 from app.core.interfaces.unit_of_work import IUnitOfWork
-from app.domain.food_intake import FoodIntakeDomain
+from app.domain.ai import AiFeature, AiUsageContext
+from app.domain.food_intake import RECEIPT_PHOTO_PREFIX, FoodIntakeDomain
 from app.domain.printed_quantity import parse_printed_quantity
 from app.domain.unit_conversion import ConversionFactors, prefill_from_printed
 from app.domain.user import UserActor
 from app.exceptions.domain_exceptions import (
+    AiDisabledError,
     ImageContentMismatchError,
     ImageTooLargeError,
     LlmClientError,
@@ -31,7 +33,7 @@ from app.schemas.food_intakes.receipt_schema import (
     ReceiptExtraction,
     ReceiptProposalResponse,
 )
-from app.services.access import check_establishment_access
+from app.services.access import check_ai_enabled, check_establishment_access
 from app.services.food_intakes.food_intake_service import FoodIntakeService
 from app.services.food_lines import resolve_lines
 
@@ -68,6 +70,11 @@ class ReceiptIntakeService:
     _MANUAL_FALLBACK_MESSAGE = (
         "No se pudieron extraer alimentos de la factura. "
         "Porfavor carguelos de forma manual. "
+    )
+    # Shown when an admin turned AI off for the platform or the establishment.
+    _AI_DISABLED_MESSAGE = (
+        "La lectura automática de facturas está desactivada. "
+        "Por favor cargue los alimentos de forma manual."
     )
 
     def __init__(
@@ -195,7 +202,7 @@ class ReceiptIntakeService:
         a rejected proposal) never collides with the earlier attempt.
         """
         extension = content_type.split("/", 1)[-1]
-        return f"food-intake-receipts/{establishment_id}/{uuid.uuid4()}.{extension}"
+        return f"{RECEIPT_PHOTO_PREFIX}{establishment_id}/{uuid.uuid4()}.{extension}"
 
     async def propose_from_photo(
         self,
@@ -245,9 +252,11 @@ class ReceiptIntakeService:
         ``None`` otherwise. On a match, ``quantity`` and ``unit`` are
         prefilled from the printed quantity converted to the food's base
         unit, when it can be. Callers must review all lines locally before
-        confirmation. When the extractor finds nothing or the LLM fails, the
-        response falls back to an empty proposal with a hint to enter the
-        intake manually rather than surfacing the failure as an error.
+        confirmation. When the extractor finds nothing, the LLM fails or AI is
+        turned off for the platform or the establishment, the response falls
+        back to an empty proposal with a hint to enter the intake manually
+        rather than surfacing the failure as an error. With AI off the LLM is
+        never called.
 
         Raises:
             UnsupportedImageTypeError: image type not accepted.
@@ -262,6 +271,20 @@ class ReceiptIntakeService:
 
         await self.uow.establishment_repo.get_by_id_or_raise(establishment_id)
         await check_establishment_access(self.uow, actor, establishment_id)
+        try:
+            await check_ai_enabled(self.uow, establishment_id)
+        except AiDisabledError as exc:
+            # Installed apps already handle the manual fallback, not a 403.
+            logger.info(
+                "receipt_intake_ai_disabled",
+                establishment_id=str(establishment_id),
+                scope=exc.extensions["scope"],
+            )
+            return ReceiptProposalResponse(
+                establishment_id=establishment_id,
+                lines=[],
+                message=self._AI_DISABLED_MESSAGE,
+            )
 
         try:
             result = await self.llm_client.complete(
@@ -269,6 +292,7 @@ class ReceiptIntakeService:
                 response_schema=_EXTRACTION_RESPONSE_SCHEMA,
                 image=image,
                 image_content_type=content_type,
+                usage_context=AiUsageContext(AiFeature.RECEIPT, establishment_id),
             )
             extracted = ReceiptExtraction.model_validate(result)
         except (LlmClientError, ValidationError) as exc:

@@ -691,6 +691,24 @@ class UserBlockedError(ForbiddenError):
         )
 
 
+class AiDisabledError(ForbiddenError):
+    """Raised when an AI feature is used while an admin has turned AI off.
+
+    Args:
+        scope (str): ``global`` when AI is off for the whole platform, or
+            ``establishment`` when it is off only for the establishment.
+    """
+
+    error_type = "ai/disabled"
+
+    def __init__(self, scope: str):
+        super().__init__(
+            "AI disabled",
+            "AI features have been turned off by an administrator.",
+            extensions={"scope": scope},
+        )
+
+
 class InvalidTokenError(UnauthorizedError, abstract=True):
     """Base exception for a token that is invalid, expired, or revoked.
 
@@ -1344,6 +1362,33 @@ class AiUnavailableError(BaseError):
     def __init__(self):
         super().__init__(
             "AI unavailable", "AI processing is temporarily unavailable. Try later."
+        )
+
+
+class StorageUnavailableError(BaseError):
+    """Raised when external storage cannot be listed or changed."""
+
+    error_type = "storage/unavailable"
+    status = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    def __init__(self):
+        super().__init__(
+            "Storage unavailable",
+            "File storage is not reachable right now. Try again later.",
+        )
+
+
+class MailDisabledError(ConflictError):
+    """Raised when the mail server is checked while email delivery is disabled by
+    configuration."""
+
+    error_type = "mail/disabled"
+
+    def __init__(self):
+        super().__init__(
+            "Email delivery disabled",
+            "Email delivery is disabled by configuration, so the mail server is "
+            "not contacted.",
         )
 
 

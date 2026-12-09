@@ -7,6 +7,7 @@ from jose import JWTError, jwt
 from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.security import decode_token
+from app.db.recorders import AiUsageRecorder, EmailDeliveryRecorder
 from app.db.unit_of_work import UnitOfWork
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
@@ -21,6 +22,7 @@ from app.services.analytics_service import AnalyticsService
 from app.services.auth.auth_service import AuthService
 from app.services.auth.user_service import UserService
 from app.services.cloudflare_storage.r2_object_storage import R2ObjectStorage
+from app.services.email_service import configure_delivery_recorder
 from app.services.establishments.establishment_dashboard_service import (
     EstablishmentDashboardService,
 )
@@ -38,6 +40,8 @@ from app.services.nutrition.nutrition_service import NutritionService
 from app.services.nutrition_reports.nutrition_report_service import (
     NutritionReportService,
 )
+from app.services.platform_admin_service import PlatformAdminService
+from app.services.storage_admin_service import StorageAdminService
 from app.services.subjects.subject_service import SubjectService
 from app.services.surveys.survey_response_service import SurveyResponseService
 from app.services.surveys.survey_service import SurveyService
@@ -54,6 +58,10 @@ from app.services.surveys.survey_service import SurveyService
 # form-encoded username/password to the tokenUrl, which doesn't match this API's
 # JSON login contract (email/password/device_id) and always fails.
 _http_bearer_scheme = HTTPBearer(auto_error=False)
+
+# Wired here, where every app import passes, so that deliveries are recorded
+# whether or not the application lifespan runs (as with the test client).
+configure_delivery_recorder(EmailDeliveryRecorder())
 
 
 async def oauth2_scheme(
@@ -135,9 +143,26 @@ async def get_llm_client(request: Request) -> ILlmClient:
     if client is None:
         # No await between lookup and assignment: concurrent requests cannot
         # create two clients on the application event loop.
-        client = OpenRouterLlmClient(settings=settings)
+        client = OpenRouterLlmClient(
+            settings=settings, usage_recorder=AiUsageRecorder()
+        )
         request.app.state.llm_client = client
     return client
+
+
+async def get_platform_admin_service(
+    llm_client: ILlmClient = Depends(get_llm_client),
+) -> AsyncGenerator[PlatformAdminService, None]:
+    """Provide a PlatformAdminService backed by a fresh UnitOfWork and the AI
+    client."""
+    async with UnitOfWork() as uow:
+        yield PlatformAdminService(uow, llm_client)
+
+
+async def get_storage_admin_service() -> AsyncGenerator[StorageAdminService, None]:
+    """Provide a StorageAdminService backed by a fresh UnitOfWork and R2."""
+    async with UnitOfWork() as uow:
+        yield StorageAdminService(uow, R2ObjectStorage())
 
 
 async def get_receipt_intake_service(
@@ -252,6 +277,13 @@ async def get_optional_actor(
 
 async def require_admin(token: str | None = Depends(oauth2_scheme)) -> UserActor:
     return await _get_authenticated_actor(token, {UserRole.ADMIN, UserRole.SUPERADMIN})
+
+
+async def require_superadmin(
+    token: str | None = Depends(oauth2_scheme),
+) -> UserActor:
+    """Dependency that accepts only the superadmin role."""
+    return await _get_authenticated_actor(token, UserRole.SUPERADMIN)
 
 
 async def require_any(token: str | None = Depends(oauth2_scheme)) -> UserActor:
