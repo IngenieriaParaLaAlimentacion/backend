@@ -13,7 +13,6 @@ from app.domain.nutrition import MonthlyIntakeAnalysis
 from app.domain.nutrition_report import NutritionReportListingParams, SummaryStatus
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
-    AiDisabledError,
     EstablishmentAccessDeniedError,
     LlmClientError,
     LlmQuotaExhaustedError,
@@ -388,24 +387,42 @@ async def test_unavailable_summary_stays_so_when_the_ai_fails_again():
     uow.commit.assert_not_awaited()
 
 
-async def test_new_month_needing_a_summary_with_ai_turned_off_is_rejected():
+async def test_new_month_with_ai_turned_off_is_saved_with_its_summary_unavailable():
     analysis, _ = monthly_analysis()
     service, uow, _, llm = make_service(analysis, ai_enabled=False)
 
-    with pytest.raises(AiDisabledError):
-        await service.get_or_generate_report(ESTABLISHMENT_ID, "2026-09", ADMIN)
+    report, created = await service.get_or_generate_report(
+        ESTABLISHMENT_ID, "2026-09", ADMIN
+    )
 
+    assert created is True
+    assert (report.has_data, report.summary) == (True, None)
+    assert report.summary_status == SummaryStatus.UNAVAILABLE
+    assert report.analysis["energy_kcal"] == analysis.indicators.energy_kcal
     llm.complete.assert_not_awaited()
-    uow.nutrition_report_repo.create.assert_not_awaited()
-    uow.commit.assert_not_awaited()
+    uow.nutrition_report_repo.create.assert_awaited_once_with(report)
+    uow.commit.assert_awaited_once()
 
 
-@pytest.mark.parametrize(
-    "saved",
-    [saved_report(SummaryStatus.UNAVAILABLE), saved_empty_report()],
-    ids=["unavailable_summary", "empty_month_now_with_data"],
-)
-async def test_saved_report_is_returned_unchanged_with_ai_turned_off(saved):
+async def test_month_saved_without_data_is_filled_in_without_summary_with_ai_off():
+    saved = saved_empty_report()
+    analysis, _ = monthly_analysis()
+    service, uow, _, llm = make_service(analysis, saved=saved, ai_enabled=False)
+
+    report, created = await service.get_or_generate_report(
+        ESTABLISHMENT_ID, "2026-09", ADMIN
+    )
+
+    assert (report, created) == (saved, False)
+    assert report.has_data is True
+    assert report.summary_status == SummaryStatus.UNAVAILABLE
+    llm.complete.assert_not_awaited()
+    uow.nutrition_report_repo.update.assert_awaited_once_with(saved)
+    uow.commit.assert_awaited_once()
+
+
+async def test_unavailable_summary_is_kept_unchanged_with_ai_turned_off():
+    saved = saved_report(SummaryStatus.UNAVAILABLE)
     analysis, _ = monthly_analysis()
     service, uow, _, llm = make_service(analysis, saved=saved, ai_enabled=False)
 

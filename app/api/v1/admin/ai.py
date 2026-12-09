@@ -94,8 +94,9 @@ async def set_establishment_ai(
     description="Returns the AI calls, tokens and cost (USD, as OpenRouter reports "
     "it) between two days, inclusive, in total and broken down by feature and by "
     "establishment, costliest first. The period defaults to the current month. "
-    "Every billed attempt counts, including retries and answers that could not be "
-    "used. Accessible by admins only.",
+    "Every completed response counts, including answers that could not be used; "
+    "failed attempts that were retried and responses cut by the deadline do not. "
+    "Accessible by admins only.",
     responses={
         **AUTH_RESPONSES,
         status.HTTP_400_BAD_REQUEST: {"description": "date_from is after date_to"},

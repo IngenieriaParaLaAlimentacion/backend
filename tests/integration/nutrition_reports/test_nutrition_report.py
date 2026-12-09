@@ -302,25 +302,26 @@ async def test_month_without_intakes_is_saved_as_no_data_without_calling_the_ai(
     assert report_llm.calls == []
 
 
-async def test_month_with_data_returns_403_with_ai_off_for_the_establishment(
+async def test_month_with_data_is_saved_without_summary_while_ai_is_off(
     client, admin_headers, db_establishment, rice_in_march, report_llm
 ):
-    await client.put(
-        ADMIN_ESTABLISHMENT_AI_URL.format(establishment_id=db_establishment.id),
-        json={"enabled": False},
-        headers=admin_headers,
-    )
+    ai_url = ADMIN_ESTABLISHMENT_AI_URL.format(establishment_id=db_establishment.id)
+    url = report_url(db_establishment.id, MARCH)
+    await client.put(ai_url, json={"enabled": False}, headers=admin_headers)
 
-    response = await client.put(
-        report_url(db_establishment.id, MARCH), headers=admin_headers
-    )
+    off = await client.put(url, headers=admin_headers)
+    await client.put(ai_url, json={"enabled": True}, headers=admin_headers)
+    back_on = await client.put(url, headers=admin_headers)
 
-    assert response.status_code == 403
-    assert response.json()["type"] == "/errors/ai/disabled"
-    assert response.json()["scope"] == "establishment"
-    assert report_llm.calls == []
-    listed = await client.get(list_url(db_establishment.id), headers=admin_headers)
-    assert listed.json()["items"] == []
+    assert off.status_code == 201
+    assert (off.json()["summary_status"], off.json()["summary"]) == (
+        "unavailable",
+        None,
+    )
+    assert off.json()["analysis"] == back_on.json()["analysis"]
+    # The AI is asked only once it is back on.
+    assert len(report_llm.calls) == 1
+    assert back_on.json()["summary_status"] == "generated"
 
 
 async def test_report_with_a_failed_summary_is_written_again_on_the_next_request(

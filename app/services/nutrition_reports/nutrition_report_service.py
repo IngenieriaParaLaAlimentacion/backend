@@ -109,9 +109,6 @@ class NutritionReportService:
                 no known conversion to grams.
             NutritionReportGenerationTimeoutError: the whole request exceeded
                 its time budget; nothing is saved.
-            AiDisabledError: a month never saved needs the AI to write its
-                summary and AI is turned off for the platform or the
-                establishment.
         """
         deadline = asyncio.timeout(settings.report_generation_timeout_seconds)
         try:
@@ -246,7 +243,11 @@ class NutritionReportService:
     async def _generate(
         self, establishment_id: UUID, first_day: date, month: str, actor: UserActor
     ) -> NutritionReport:
-        """Calculate the month and have the AI write its summary."""
+        """Calculate the month and have the AI write its summary.
+
+        With AI turned off, the summary is left unavailable without calling the
+        AI, so it is written once AI is back on.
+        """
         analysis = await self.nutrition_service.analyze_monthly_intake(
             establishment_id, first_day.year, first_day.month, actor
         )
@@ -261,8 +262,10 @@ class NutritionReportService:
         summary = None
         summary_status = SummaryStatus.NOT_APPLICABLE
         if analysis.has_data:
-            await check_ai_enabled(self.uow, establishment_id)
-            summary = await self._write_summary(snapshot, establishment_id, first_day)
+            if await self._ai_enabled(establishment_id):
+                summary = await self._write_summary(
+                    snapshot, establishment_id, first_day
+                )
             summary_status = (
                 SummaryStatus.GENERATED if summary else SummaryStatus.UNAVAILABLE
             )
@@ -299,7 +302,7 @@ class NutritionReportService:
             fresh = await self._generate(
                 report.establishment_id, first_day, month, actor
             )
-        except (NutritionReportConversionUnavailableError, AiDisabledError):
+        except NutritionReportConversionUnavailableError:
             # The report exists, so the request returns it as saved instead of
             # failing like a month that was never saved.
             return
@@ -318,11 +321,9 @@ class NutritionReportService:
 
         With AI turned off, the report is kept as it is.
         """
-        try:
-            await check_ai_enabled(self.uow, report.establishment_id)
-        except AiDisabledError:
-            # The saved report is still returned; the summary is asked for again
-            # once AI is back on.
+        # The saved report is still returned; the summary is asked for again
+        # once AI is back on.
+        if not await self._ai_enabled(report.establishment_id):
             return
         snapshot = NutritionReportAnalysis.model_validate(report.analysis)
         summary = await self._write_summary(
@@ -334,6 +335,14 @@ class NutritionReportService:
         report.summary_status = SummaryStatus.GENERATED
         await self.uow.nutrition_report_repo.update(report)
         await self.uow.commit()
+
+    async def _ai_enabled(self, establishment_id: UUID) -> bool:
+        """Return whether AI is on for the platform and the establishment."""
+        try:
+            await check_ai_enabled(self.uow, establishment_id)
+        except AiDisabledError:
+            return False
+        return True
 
     async def _write_summary(
         self, snapshot: NutritionReportAnalysis, establishment_id: UUID, month: date

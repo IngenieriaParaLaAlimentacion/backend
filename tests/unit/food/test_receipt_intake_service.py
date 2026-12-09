@@ -14,7 +14,6 @@ from app.domain.food_intake import FoodIntakeOriginType
 from app.domain.unit_conversion import ConversionFactors
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
-    AiDisabledError,
     EstablishmentAccessDeniedError,
     EstablishmentNotFoundError,
     ImageContentMismatchError,
@@ -377,7 +376,7 @@ class TestEstablishmentChecks:
                 actor=field_worker_actor,
             )
 
-    async def test_ai_turned_off_is_rejected_without_calling_the_llm(
+    async def test_ai_turned_off_falls_back_to_manual_without_calling_the_llm(
         self,
         uow,
         storage,
@@ -387,15 +386,18 @@ class TestEstablishmentChecks:
         stub_ai_switches,
     ):
         stub_ai_switches(uow, establishment=False)
+        establishment_id = uuid.uuid4()
 
         service = ReceiptIntakeService(uow, storage, food_intake_service, llm_client)
-        with pytest.raises(AiDisabledError):
-            await service.propose_from_photo(
-                establishment_id=uuid.uuid4(),
-                content_type="image/png",
-                image=PNG_BYTES,
-                actor=admin_actor,
-            )
+        result = await service.propose_from_photo(
+            establishment_id=establishment_id,
+            content_type="image/png",
+            image=PNG_BYTES,
+            actor=admin_actor,
+        )
+
+        assert (result.establishment_id, result.lines) == (establishment_id, [])
+        assert result.message
         llm_client.complete.assert_not_awaited()
 
 

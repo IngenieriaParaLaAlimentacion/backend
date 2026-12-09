@@ -71,7 +71,7 @@ async def test_unknown_establishment_returns_404(client, admin_headers):
     assert response.status_code == 404
 
 
-async def test_ai_turned_off_rejects_receipt_proposal_but_keeps_manual_intake(
+async def test_ai_turned_off_falls_back_to_manual_receipt_entry(
     client,
     make_user_with_role,
     db_establishment,
@@ -79,7 +79,8 @@ async def test_ai_turned_off_rejects_receipt_proposal_but_keeps_manual_intake(
     fake_llm_client,
 ):
     headers, _ = await make_user_with_role(UserRole.SUPERADMIN)
-    # A call to the AI would raise past the extractor's fallback and fail the test.
+    # AssertionError is not an LLM error, so a call to the AI would escape the
+    # fallback and fail the test.
     fake_llm_client.error = AssertionError("the AI must not be called")
     await client.put(ADMIN_AI_URL, json={"enabled": False}, headers=headers)
 
@@ -101,7 +102,6 @@ async def test_ai_turned_off_rejects_receipt_proposal_but_keeps_manual_intake(
         headers=headers,
     )
 
-    assert proposal.status_code == 403
-    assert proposal.json()["type"] == "/errors/ai/disabled"
-    assert proposal.json()["scope"] == "global"
+    assert proposal.status_code == 200
+    assert proposal.json()["lines"] == []
     assert manual.status_code == 201

@@ -198,22 +198,31 @@ database, so a change applies to the next request.
 
 `GET /api/v1/admin/ai` returns both, for `admin` and `superadmin`. AI runs only when both
 switches are on. Services that call the LLM check them through `check_ai_enabled`
-(`app/services/access.py`), after the establishment access check. With AI off they answer
-`403`, error type `ai/disabled`, with `scope` set to `global` or `establishment`, and never
-call OpenRouter. A nutrition report fails only when it would need the AI: saved reports,
-their PDFs and months without intakes still work. Manual intakes, and confirming an
-intake with its photo, do not use AI and are unaffected.
+(`app/services/access.py`), after the establishment access check, and with AI off never
+call OpenRouter:
+
+- Receipt photo proposals answer `200` with no lines and a message to enter the intake by
+  hand, as when the LLM fails.
+- Nutrition reports are still calculated and saved, with `summary_status` `unavailable`.
+  The summary is written on the next request once AI is back on. Saved reports, their
+  PDFs and months without intakes work as usual.
+- Recipe proposals answer `403`, error type `ai/disabled`, with `scope` set to `global`
+  or `establishment`.
+
+Manual intakes, and confirming an intake with its photo, do not use AI and are unaffected.
 
 Admins and superadmins can also follow what the AI costs:
 
 - `GET /api/v1/admin/ai/usage`: calls, tokens and cost (USD, as OpenRouter reports it)
   over a period, which defaults to the current month, in total and broken down by
   feature and by establishment. It can be filtered by establishment and feature. Every
-  billed attempt is recorded in `ai_usage_records`, apart from the request's own
-  transaction, including retries and answers that could not be used. Who made the call
-  is not recorded.
-- `GET /api/v1/admin/ai/key`: what the OpenRouter key has spent and its limit, asked of
-  OpenRouter on each request. Nothing is stored. It answers `503 ai/unavailable` when
+  completed OpenRouter response that reports usage is recorded in `ai_usage_records`,
+  apart from the request's own transaction, including answers that could not be used.
+  Attempts that failed and were retried, and responses cut by the completion deadline,
+  are not recorded, so the key's spending can be higher. Who made the call is not
+  recorded.
+- `GET /api/v1/admin/ai/key`: what the OpenRouter key has spent, asked of OpenRouter on
+  each request. Nothing is stored. It answers `503 ai/unavailable` when
   the key is not configured or OpenRouter does not answer.
 
 Admins and superadmins can also manage the receipt photos in the R2 bucket. The bucket is
