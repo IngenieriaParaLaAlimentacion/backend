@@ -18,6 +18,7 @@ from app.domain.pagination import PaginatedResult
 from app.domain.subject import Sex
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
+    EstablishmentAccessDeniedError,
     EstablishmentNotFoundError,
     ForbiddenError,
     SubjectNotFoundError,
@@ -55,6 +56,7 @@ def make_measurement():
         m.created_at = datetime(2024, 6, 1, tzinfo=timezone.utc)
         m.alerts = []
         m.observation = None
+        m.stature_method = None
         return m
 
     return _make
@@ -69,10 +71,13 @@ def make_uow(make_subject, make_measurement, stub_establishment_lookup):
         measurement=None,
     ):
         uow = AsyncMock()
-        uow.subject_repo.get_by_id = AsyncMock(return_value=subject or make_subject())
+        subject = subject or make_subject()
+        uow.subject_repo.get_by_id = AsyncMock(return_value=subject)
+        uow.subject_repo.get_for_update = AsyncMock(return_value=subject)
         stub_establishment_lookup(uow, establishment)
         uow.user_establishment_repo.get_relation = AsyncMock(return_value=relation)
         uow.measurement_repo.get_by_id = AsyncMock(return_value=None)
+        uow.measurement_repo.get_by_id_with_assessments = AsyncMock(return_value=None)
         uow.measurement_repo.create = AsyncMock(
             return_value=measurement or make_measurement()
         )
@@ -109,7 +114,7 @@ class TestRegisterValidation:
         self, make_uow, valid_request, admin_actor
     ):
         uow = make_uow(subject=None)
-        uow.subject_repo.get_by_id = AsyncMock(return_value=None)
+        uow.subject_repo.get_for_update = AsyncMock(return_value=None)
 
         with pytest.raises(SubjectNotFoundError):
             await MeasurementService(uow).register(valid_request, admin_actor)
@@ -186,7 +191,7 @@ class TestRegisterPersistence:
 
         raw_alerts = [(AlertType.OVERWEIGHT, AlertSeverity.MEDIUM, "detail")]
         with patch(
-            "app.services.measurements.measurement_service.evaluate_alerts",
+            "app.services.measurements.assessment_service.alerts_from",
             return_value=raw_alerts,
         ):
             await MeasurementService(uow).register(valid_request, admin_actor)
@@ -203,7 +208,7 @@ class TestRegisterPersistence:
         uow = make_uow(subject=subject, measurement=measurement)
 
         with patch(
-            "app.services.measurements.measurement_service.evaluate_alerts",
+            "app.services.measurements.assessment_service.alerts_from",
             return_value=[],
         ):
             await MeasurementService(uow).register(valid_request, admin_actor)
@@ -222,7 +227,9 @@ class TestRegisterPersistence:
         existing = make_measurement()
         request = valid_request.model_copy(update={"id": existing.id})
         uow = make_uow()
-        uow.measurement_repo.get_by_id = AsyncMock(return_value=existing)
+        uow.measurement_repo.get_by_id_with_assessments = AsyncMock(
+            return_value=(existing, ())
+        )
 
         result, created = await MeasurementService(uow).register(request, admin_actor)
 
@@ -232,6 +239,24 @@ class TestRegisterPersistence:
         uow.measurement_alert_repo.create_bulk.assert_not_called()
         uow.commit.assert_not_called()
 
+    async def test_replay_of_another_establishment_is_denied(
+        self, make_uow, make_measurement, valid_request, field_worker_actor
+    ):
+        """A replay requires access to the stored measurement's establishment."""
+        existing = make_measurement()
+        request = valid_request.model_copy(update={"id": existing.id})
+        uow = make_uow(relation=None)
+        uow.measurement_repo.get_by_id_with_assessments = AsyncMock(
+            return_value=(existing, ())
+        )
+
+        with pytest.raises(EstablishmentAccessDeniedError):
+            await MeasurementService(uow).register(request, field_worker_actor)
+
+        uow.user_establishment_repo.get_relation.assert_awaited_once_with(
+            field_worker_actor.user_id, existing.establishment_id
+        )
+
     async def test_id_race_on_conflict_replays_existing(
         self, make_uow, make_measurement, valid_request, admin_actor
     ):
@@ -240,7 +265,9 @@ class TestRegisterPersistence:
         request = valid_request.model_copy(update={"id": raced.id})
         uow = make_uow()
         # First pre-check misses; the row lands between the check and our insert.
-        uow.measurement_repo.get_by_id = AsyncMock(side_effect=[None, raced])
+        uow.measurement_repo.get_by_id_with_assessments = AsyncMock(
+            side_effect=[None, (raced, ())]
+        )
         uow.measurement_repo.create = AsyncMock(
             side_effect=UniqueConstraintError("id", raced.id)
         )
@@ -470,7 +497,7 @@ async def test_replay_does_not_replace_original_observation(
     original = make_measurement()
     original.observation = "Original"
     uow = make_uow()
-    uow.measurement_repo.get_by_id.return_value = original
+    uow.measurement_repo.get_by_id_with_assessments.return_value = (original, ())
     data = valid_request.model_copy(
         update={"id": original.id, "observation": "Changed"}
     )

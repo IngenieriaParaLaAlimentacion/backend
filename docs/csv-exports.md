@@ -195,3 +195,13 @@ exported, with both `Último relevamiento` and the elapsed time blank.
 
 > If any of these headers or their order does not match what the table renders, say so. Each
 > column is a one-line change in `columns.py`.
+
+## Assessment columns
+
+The measurements, subjects, and establishment subject exports accept
+`assessment_fields=true`. This appends four columns for each indicator:
+status, classification, Z-score, and alert detail. A subject export uses the
+same latest measurement as its listing.
+
+Those exports also accept `indicator` and `classification`. The filters match
+the listing and apply even when the extra columns are omitted.

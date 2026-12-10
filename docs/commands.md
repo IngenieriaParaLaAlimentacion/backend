@@ -63,6 +63,28 @@ poetry run alembic current
 
 ---
 
+## Anthropometric assessments
+
+Measurements are evaluated with the WHO reference packaged in
+`app/reference_data/growth/`. The pre-deploy step evaluates the measurements
+that lack a result for the current reference version, and can be run by hand.
+
+```bash
+poetry run python backfill_measurement_assessments.py --dry-run
+poetry run python backfill_measurement_assessments.py --apply
+```
+
+Export the reference for Mobile from a backend source checkout. The command
+bundles the tables with a checksum and evaluated examples.
+
+```bash
+poetry run python -m scripts.export_anthropometry_reference --output reference.json
+```
+
+See [ADR 0030](adr/0030-anthropometric-assessments.md).
+
+---
+
 ## E2E reference data
 
 `seed_reference_e2e.py` loads a fictitious dataset, so E2E tests and the user manual's screenshots start from the same state. It is **never** run by the service startup or the deploy. Run it by hand against a disposable database, after the migrations and the seeds of the superadmin and the food catalog; the E2E compose does that for you.
