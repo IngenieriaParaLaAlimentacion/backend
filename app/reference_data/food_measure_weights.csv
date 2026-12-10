@@ -61,7 +61,7 @@ queso_blanco_descremado_untable,cuchara_postre,10,UBA Tabla de peso/volumen,Ques
 queso_blanco_descremado_untable,cucharadita,5,UBA Tabla de peso/volumen,Queso untable,family,"Columna g/5 ml. La tabla trae solo queso untable."
 ricota,cucharada,15,UBA Tabla de peso/volumen,Ricotta,direct,"Columna g/15 ml. La tabla no trae cuchara de postre ni cucharadita."
 ricota_descremada,cucharada,15,UBA Tabla de peso/volumen,Ricotta,family,"Columna g/15 ml. La tabla no distingue la descremada."
-crema_light,cucharada,13,UBA Tabla de peso/volumen,Crema,family,"Columna g/15 ml. La tabla trae solo ""Crema""; la crema de leche está en litros y convierte por volumen, sin fila (ADR-0030)."
+crema_light,cucharada,13,UBA Tabla de peso/volumen,Crema,family,"Columna g/15 ml. La tabla trae solo ""Crema""; la crema de leche está en litros y convierte por volumen, sin fila (ADR-0031)."
 queso_rallado_envasado,cucharada,5,UBA Tabla de peso/volumen,Queso rallado,direct,"Columna g/15 ml."
 arroz_blanco_crudo,cucharada,12,UBA Tabla de peso/volumen,"Arroz, crudo",direct,"Columna g/15 ml. El cocido solo tiene g/100 ml (70), que no se usa."
 arroz_integral_crudo,cucharada,12,UBA Tabla de peso/volumen,"Arroz, crudo",family,"Columna g/15 ml. La tabla no distingue el tipo de arroz."

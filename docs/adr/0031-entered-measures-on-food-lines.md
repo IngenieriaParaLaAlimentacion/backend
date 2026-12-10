@@ -1,4 +1,4 @@
-# ADR-0030: Entered measures on food lines
+# ADR-0031: Entered measures on food lines
 
 - **Status**: Accepted
 - **Date**: 2026-12-05

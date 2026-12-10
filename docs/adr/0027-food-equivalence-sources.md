@@ -4,7 +4,7 @@
 - **Date**: 2026-10-26
 - **Deciders**: Backend team
 - **Related**: Issue #193 (equivalence data), ADR-0010, ADR-0011, ADR-0012, ADR-0025
-- **Later change**: ADR-0030 (2026-12-05) lets a line be entered in another measure. The UBA spoon columns and
+- **Later change**: ADR-0031 (2026-12-05) lets a line be entered in another measure. The UBA spoon columns and
   the medium gross weights of 13 produce foods are loaded; criteria 5, 6, 7 and 10 are updated below. The
   passages below are updated to match.
 
@@ -28,7 +28,7 @@ SARA 2 gives nutrients per 100 g of edible portion, in the raw state, and nothin
 
 **Why FAO for density.** It is the one reference that covers the liquids and powders the catalog holds, and every value carries a code to its own bibliography (USDA, McCance and Widdowson, the Danish databank and others), so the origin of each number can be traced. It is also the source the issue proposed.
 
-**Why the UBA table for unit weight.** It is in Spanish, uses Argentine products and sizes, and states that its values are net raw weight, which matches the edible portion SARA 2 uses (ADR-0025). Its fruit and vegetable tables are the exception: they give gross weight (criterion 5), which is what stock needs for a food bought by the kilo (ADR-0030).
+**Why the UBA table for unit weight.** It is in Spanish, uses Argentine products and sizes, and states that its values are net raw weight, which matches the edible portion SARA 2 uses (ADR-0025). Its fruit and vegetable tables are the exception: they give gross weight (criterion 5), which is what stock needs for a food bought by the kilo (ADR-0031).
 
 **USDA FoodData Central (`food_portion`)** was not used. It stays available as a fallback for the foods listed under "Foods without an equivalence".
 
@@ -47,7 +47,7 @@ The PDF carries this notice: *"All rights reserved. FAO encourages reproduction 
 7. **A unit weight is loaded where counting pieces is how a person measures the food.** Per-piece weights of products sold by the package (biscuits, sweets, burgers, nuggets) are still not loaded: packages and kits are out of scope. Loading the weight of one biscuit would turn a packet of biscuits into 8 g.
 8. **Boiled eggs reuse the raw weights** (50, 15 and 35 g) as `family`, because the table gives only raw ones.
 9. **No food gets more than one value per kind**, and none gets a guessed one: a food that no source describes stays without a row.
-10. **When the table gives several sizes of one product, the team picks the one loaded**: Danonino firme grande (80 g, the small one weighs 45) for the postre tipo Danonino, and Danonino bebible chico (90 g, the large one weighs 190) for the postre de leche bebible infantil. For the fruits and vegetables the medium unit is loaded, and the other two sizes are written in `notes`. Only one size is loaded per food, and there is no size picker (ADR-0030).
+10. **When the table gives several sizes of one product, the team picks the one loaded**: Danonino firme grande (80 g, the small one weighs 45) for the postre tipo Danonino, and Danonino bebible chico (90 g, the large one weighs 190) for the postre de leche bebible infantil. For the fruits and vegetables the medium unit is loaded, and the other two sizes are written in `notes`. Only one size is loaded per food, and there is no size picker (ADR-0031).
 
 ### Values accepted after review
 
@@ -85,7 +85,7 @@ An unknown `food_code` fails the seed, so a typo breaks the deploy and does not 
 | `unidades` | 37 | 6 | 31 |
 | `kilogramos` | 767 | 109 | 658 |
 
-`food_measure_weights` (ADR-0030) has 100 rows for 46 foods, all stocked in `kilogramos`: 46 `cucharada`, 26 `cuchara_postre` and 28 `cucharadita` (51 `direct`, 49 `family`). Counting them too, 144 foods stocked in `kilogramos` have at least one factor.
+`food_measure_weights` (ADR-0031) has 100 rows for 46 foods, all stocked in `kilogramos`: 46 `cucharada`, 26 `cuchara_postre` and 28 `cucharadita` (51 `direct`, 49 `family`). Counting them too, 144 foods stocked in `kilogramos` have at least one factor.
 
 A food stocked in `kilogramos` needs no factor, except when a receipt prints it in `ml` or per unit, or a line is entered in pieces or a household measure, so the 658 without one are not a gap in the nutrition service.
 
@@ -132,6 +132,6 @@ The alcoholic drinks in the table (sidra, vermouth, aperitivo, vino mistela, chi
 ## Alternatives considered
 
 - **Load the UBA fruit and vegetable weights with a waste factor.** Rejected: SARA 2 has no waste factors, and applying one from elsewhere would add a second unsourced number. A waste factor is still out of scope. SARA's `FactorCorreccion` is the candidate if nutrition ever needs it.
-- **Load all the gross weights as they are.** Chosen by ADR-0030 for foods stocked in `kilogramos`, after checking that nutrition does not read their unit weight.
+- **Load all the gross weights as they are.** Chosen by ADR-0031 for foods stocked in `kilogramos`, after checking that nutrition does not read their unit weight.
 - **Fill the remaining gaps with a default** (1 g/ml, an average unit weight). Rejected for the same reason as in ADR-0025.
 - **Delete from the table the rows that the CSV no longer has.** Not chosen: the other catalog seeds do not delete either, and it needs a decision of its own.

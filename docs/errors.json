@@ -217,6 +217,12 @@
       "description": "Raised when the mail server is checked while email delivery is disabled by configuration."
     },
     {
+      "type": "/errors/measurement-not-found",
+      "status": 404,
+      "exception": "MeasurementNotFoundError",
+      "description": "Raised when an anthropometric measurement cannot be found."
+    },
+    {
       "type": "/errors/no-fields-to-update",
       "status": 400,
       "exception": "EmptyUpdateRequestError",

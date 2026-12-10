@@ -85,3 +85,19 @@ prepared to redo that review.
   `EXCLUDED_NAMES`) rather than in `raw/`, since `raw/` stays a faithful
   extraction of the source. Neither is something an establishment receives as
   stock.
+## WHO growth reference
+
+`generate_growth_reference.py` turns the official WHO spreadsheets into
+`app/reference_data/growth/who-2006-2007/reference.json`. Save, for boys and
+girls, the spreadsheets whose addresses the script lists, from the WHO
+[child growth standards](https://www.who.int/tools/child-growth-standards/standards)
+and [growth reference for 5-19 years](https://www.who.int/tools/growth-reference-data-for-5to19-years)
+pages, then run:
+
+```bash
+poetry run python scripts/data-pipeline/generate_growth_reference.py DIRECTORY
+```
+
+The spreadsheets are not kept in the repository. Weight and BMI for age use the
+restricted LMS method beyond 3 standard deviations, as described in the WHO
+[computation notes](https://cdn.who.int/media/docs/default-source/child-growth/growth-reference-5-19-years/computation.pdf).
