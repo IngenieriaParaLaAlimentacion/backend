@@ -51,9 +51,13 @@ def _parse_intake_data(data: str = Form(...)) -> FoodIntakeRequest:
         "the stock untouched, so a retried offline sync cannot inflate it.\n\n"
         "`origin_type` (one of the documented food sources) and boolean "
         "`is_recurring` are required for manual and photo-confirmed intakes. "
-        "`source` only identifies manual versus photo capture. "
-        "Each line's unit is not sent — it is the referenced catalog food's "
-        "`base_unit`."
+        "`source` only identifies manual versus photo capture.\n\n"
+        "A line's `quantity` is in the food's `base_unit` unless the line sends "
+        "a `measure` (one of the food's `measures`): then it is converted to the "
+        "base unit, stored with what was entered, and the line answers it as "
+        "`entered`. A line that cannot be converted answers 422 "
+        "`/errors/unconvertible-quantity` naming its `food_id`, `measure` and "
+        "`reason`, and nothing is persisted."
     ),
     responses={
         status.HTTP_200_OK: {
@@ -63,7 +67,8 @@ def _parse_intake_data(data: str = Form(...)) -> FoodIntakeRequest:
         status.HTTP_404_NOT_FOUND: {"description": "Establishment or food not found"},
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": "Invalid intake data, including missing or invalid "
-            "origin_type or is_recurring"
+            "origin_type or is_recurring, or a line whose quantity cannot be "
+            "converted to its food's base unit"
         },
     },
 )
@@ -137,7 +142,10 @@ async def propose_food_intake_from_photo(
         "The image is re-sent rather than referenced by a key from the proposal "
         "step: nothing is written to storage until an intake is actually about "
         "to be created, so an abandoned or rejected proposal never leaves an "
-        "orphaned photo behind."
+        "orphaned photo behind.\n\n"
+        "Lines take an optional `measure` exactly as in `POST /food-intakes`; an "
+        "unconvertible line answers 422 `/errors/unconvertible-quantity` before "
+        "the photo is saved."
     ),
     responses={
         status.HTTP_200_OK: {
@@ -148,7 +156,8 @@ async def propose_food_intake_from_photo(
         status.HTTP_422_UNPROCESSABLE_CONTENT: {
             "description": "Unsupported image type, file over the size limit, "
             "file content does not match the declared type, or invalid `data` "
-            "(including missing or invalid origin_type or is_recurring)"
+            "(including missing or invalid origin_type or is_recurring, or a "
+            "line whose quantity cannot be converted to its food's base unit)"
         },
     },
 )

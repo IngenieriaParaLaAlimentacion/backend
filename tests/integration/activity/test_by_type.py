@@ -127,7 +127,7 @@ class TestFoodIntakeActivity:
             headers,
             db_establishment.id,
             "2024-04-01T00:00:00Z",
-            [(foods.rice, "2.500"), (foods.eggs, "12")],
+            [(foods.rice, "2500", "gramos"), (foods.eggs, "12")],
             origin_type="church",
             is_recurring=True,
         )
@@ -160,6 +160,10 @@ class TestFoodIntakeActivity:
         # only the numeric value is contractual.
         assert Decimal(str(by_name["Arroz"]["quantity"])) == Decimal("2.500")
         assert Decimal(str(by_name["Huevo"]["quantity"])) == Decimal("12")
+        # The measured line echoes what was typed; the base-unit line has none.
+        assert by_name["Arroz"]["entered"]["measure"] == "gramos"
+        assert Decimal(by_name["Arroz"]["entered"]["quantity"]) == 2500
+        assert by_name["Huevo"]["entered"] is None
 
     async def test_duplicate_food_lines_render_verbatim(
         self, client, db_establishment, field_worker_a, foods

@@ -78,6 +78,7 @@ EXPECTED: dict[str, int] = {
     "survey-response-already-exists": status.HTTP_409_CONFLICT,
     "survey-response-not-found": status.HTTP_404_NOT_FOUND,
     "unauthorized": status.HTTP_401_UNAUTHORIZED,
+    "unconvertible-quantity": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "unsupported-image-type": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "user-already-exists": status.HTTP_409_CONFLICT,
     "user-blocked": status.HTTP_403_FORBIDDEN,

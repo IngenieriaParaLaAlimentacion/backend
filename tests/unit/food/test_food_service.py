@@ -6,8 +6,10 @@ import pytest
 
 from app.domain.food_catalog import FoodListingParams, MeasurementUnit, NutrientGroup
 from app.domain.pagination import PaginatedResult
+from app.domain.unit_conversion import ConversionFactors, allowed_measures
 from app.exceptions.domain_exceptions import FoodNotFoundError
 from app.services.food_catalog.food_service import FoodService
+from tests.unit.food.helpers import factors_for_every_food
 
 
 @pytest.fixture
@@ -56,6 +58,9 @@ def make_uow(make_food):
     def _make():
         uow = AsyncMock()
         uow.food_repo.list = AsyncMock(return_value=([make_food()], 1))
+        uow.food_equivalence_repo.get_factors_by_food_ids = factors_for_every_food(
+            ConversionFactors()
+        )
         return uow
 
     return _make
@@ -90,6 +95,23 @@ class TestListFoods:
         item = result.items[0]
         assert item.name == "Pechuga de pollo"
         assert item.category.name == "Carnes"
+
+    async def test_each_item_carries_its_measures_from_one_factor_query(
+        self, make_uow, make_food
+    ):
+        uow = make_uow()
+        foods = [make_food(), make_food(name="Arroz")]
+        uow.food_repo.list = AsyncMock(return_value=(foods, 2))
+
+        result = await FoodService(uow).list_foods(
+            page=1, page_size=10, params=FoodListingParams()
+        )
+
+        expected = allowed_measures(MeasurementUnit.KILOGRAMOS, ConversionFactors())
+        assert [item.measures for item in result.items] == [expected, expected]
+        uow.food_equivalence_repo.get_factors_by_food_ids.assert_awaited_once_with(
+            {food.id for food in foods}
+        )
 
 
 class TestGetFood:

@@ -98,6 +98,7 @@ to the first list index), never its value.
 | `/errors/survey-response-already-exists` | 409 | `SurveyResponseAlreadyExistsError` | Exception raised when a survey's target has already been answered. |
 | `/errors/survey-response-not-found` | 404 | `SurveyResponseNotFoundError` | Exception raised when a survey response cannot be found. |
 | `/errors/unauthorized` | 401 | `UnauthorizedError` | Exception raised when authorization fails. |
+| `/errors/unconvertible-quantity` | 422 | `UnconvertibleQuantityError` | Raised when a line's quantity cannot be converted to its food's base unit. |
 | `/errors/unsupported-image-type` | 422 | `UnsupportedImageTypeError` | Raised when an uploaded image's content type is not in the allow-list. |
 | `/errors/user-already-exists` | 409 | `UserAlreadyExistsError` | Exception raised when trying to register with an existing email. |
 | `/errors/user-blocked` | 403 | `UserBlockedError` | Raised when a blocked user signs in, makes a protected request or refreshes. |

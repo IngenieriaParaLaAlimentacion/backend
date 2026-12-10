@@ -4,6 +4,8 @@ from uuid import UUID, uuid4
 import pytest_asyncio
 from fastapi import status
 
+from tests.integration.helpers import seed_conversion_factors
+
 FOODS_URL = "/api/v1/food-catalog/foods"
 CATEGORIES_URL = "/api/v1/food-catalog/categories"
 
@@ -137,6 +139,26 @@ class TestShape:
             "id": str(catalog.category_meats),
             "name": "Carnes",
         }
+        assert "measures" in item
+
+    async def test_items_carry_the_measures_their_food_accepts(
+        self, client, admin_headers, catalog
+    ):
+        await seed_conversion_factors(catalog.food_apple, unit_weight_g="200")
+
+        response = await client.get(FOODS_URL, headers=admin_headers)
+
+        measures = {item["name"]: item["measures"] for item in response.json()["items"]}
+        assert measures["Manzana"] == [
+            {"measure": "kilogramos", "base_per_measure": "1"},
+            {"measure": "gramos", "base_per_measure": "0.001"},
+            {"measure": "unidades", "base_per_measure": "0.2"},
+        ]
+        # A food with no factors offers its base unit and same-dimension units.
+        assert measures["Bife de vaca"] == [
+            {"measure": "kilogramos", "base_per_measure": "1"},
+            {"measure": "gramos", "base_per_measure": "0.001"},
+        ]
 
 
 class TestFilters:
@@ -228,6 +250,7 @@ class TestFoodDetail:
             "id": str(catalog.category_meats),
             "name": "Carnes",
         }
+        assert body["measures"][0] == {"measure": "kilogramos", "base_per_measure": "1"}
 
         nutrients = body["nutrients"]
         assert len(nutrients) == 3

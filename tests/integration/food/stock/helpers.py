@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+from tests.integration.helpers import food_line
+
 
 async def _balance(establishment_id, food_id) -> Decimal | None:
     """Read one balance straight from the table, or None if there is no row."""
@@ -21,10 +23,7 @@ def _intake_body(establishment_id, items, **overrides) -> dict:
         "occurred_at": "2026-09-01T10:00:00Z",
         "origin_type": "other",
         "is_recurring": False,
-        "items": [
-            {"food_id": str(food_id), "quantity": str(quantity)}
-            for food_id, quantity in items
-        ],
+        "items": [food_line(*item) for item in items],
     }
     return {**body, **overrides}
 
@@ -34,9 +33,6 @@ def _outflow_body(establishment_id, items, **overrides) -> dict:
         "establishment_id": str(establishment_id),
         "occurred_at": "2026-09-02T10:00:00Z",
         "category": "other",
-        "items": [
-            {"food_id": str(food_id), "quantity": str(quantity)}
-            for food_id, quantity in items
-        ],
+        "items": [food_line(*item) for item in items],
     }
     return {**body, **overrides}

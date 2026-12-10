@@ -1,4 +1,5 @@
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -9,6 +10,7 @@ from app.domain.food_catalog import MeasurementUnit
 from app.domain.food_intake import FoodIntakeOriginType, FoodLineDomain
 from app.domain.food_outflow import FoodOutflowCategory
 from app.domain.measurement import ResponsibleRefDomain
+from app.domain.unit_conversion import MeasureOption
 
 
 class FoodStockSortOrder(StrEnum):
@@ -49,16 +51,20 @@ class FoodMovementListingParams:
 
 @dataclass
 class FoodStockItemDomain:
-    """How much of one food an establishment holds right now."""
+    """How much of one food an establishment holds right now, with the measures
+    the food accepts."""
 
     food: IdentifierRefDomain
     category: IdentifierRefDomain
     unit: MeasurementUnit
     quantity: Decimal
     updated_at: datetime
+    measures: list[MeasureOption] = field(default_factory=list)
 
     @classmethod
-    def from_db(cls, stock) -> "FoodStockItemDomain":
+    def from_db(
+        cls, stock, measures: Sequence[MeasureOption] = ()
+    ) -> "FoodStockItemDomain":
         """Build from a stock row with ``food`` and its ``category`` loaded."""
         return cls(
             food=IdentifierRefDomain.from_db(stock.food),
@@ -66,6 +72,7 @@ class FoodStockItemDomain:
             unit=stock.food.base_unit,
             quantity=stock.quantity,
             updated_at=stock.updated_at,
+            measures=list(measures),
         )
 
 

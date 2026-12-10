@@ -1,14 +1,30 @@
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.domain.food_catalog import MeasurementUnit, NutrientGroup
+from app.domain.food_catalog import EntryMeasure, MeasurementUnit, NutrientGroup
 from app.schemas.common import IdentifierRefSchema
+from app.schemas.types import PlainDecimal
 
 
 class FoodCategoryRefResponse(IdentifierRefSchema):
     pass
+
+
+class FoodMeasureOption(BaseModel):
+    """A measure a food accepts and how much of its base unit one of it is."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    measure: EntryMeasure
+    base_per_measure: PlainDecimal = Field(
+        description=(
+            "Exact base-unit amount of one `measure`. A quantity in `measure` "
+            "registers as quantity × base_per_measure, rounded half-to-even to "
+            "0.001 (kilogramos, litros) or to a whole number (unidades)."
+        )
+    )
 
 
 class FoodListItem(BaseModel):
@@ -21,6 +37,12 @@ class FoodListItem(BaseModel):
     name: str
     base_unit: MeasurementUnit
     category: FoodCategoryRefResponse
+    measures: list[FoodMeasureOption] = Field(
+        description=(
+            "Measures a line of this food may be entered in, the base unit "
+            "first. Absent on servers that predate entered measures."
+        )
+    )
 
 
 class NutrientRefResponse(BaseModel):

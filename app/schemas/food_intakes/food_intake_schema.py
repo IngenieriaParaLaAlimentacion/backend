@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator
 
-from app.domain.food_catalog import MeasurementUnit
+from app.domain.food_catalog import EntryMeasure, MeasurementUnit
 from app.domain.food_intake import FoodIntakeOriginType, FoodIntakeSource
 from app.schemas.common import IdentifierRefSchema
 from app.schemas.types import ClientGeneratedId
@@ -20,8 +20,16 @@ class FoodLineRequest(BaseModel):
         max_digits=10,
         decimal_places=3,
         description=(
-            "How much arrived, in the food's own base unit. The unit is not "
-            "sent: it is defined by the catalog entry this line references."
+            "How much moved, in `measure` when it is sent and otherwise in the "
+            "food's own base unit."
+        ),
+    )
+    measure: EntryMeasure | None = Field(
+        default=None,
+        description=(
+            "Measure `quantity` was entered in, one of the food's `measures`. "
+            "Omit it to send `quantity` in the food's base unit. The server "
+            "converts the line to the base unit and keeps what was entered."
         ),
     )
 
@@ -50,12 +58,27 @@ class FoodIntakeRequest(BaseModel):
 # -- Response --
 
 
+class EnteredQuantityResponse(BaseModel):
+    """A line's quantity as the user typed it, in the measure they chose."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    quantity: Decimal
+    measure: EntryMeasure
+
+
 class FoodLineResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     food: IdentifierRefSchema
     unit: MeasurementUnit
     quantity: Decimal
+    entered: EnteredQuantityResponse | None = Field(
+        description=(
+            "What was typed when the line was sent in a `measure`, else null. "
+            "`unit` and `quantity` are always the converted base-unit amount."
+        )
+    )
 
 
 class FoodIntakeResponse(BaseModel):

@@ -28,6 +28,9 @@ from app.repositories.food_catalog.food_category_repository import (
 from app.repositories.food_catalog.food_equivalence_repository import (
     FoodEquivalenceRepository,
 )
+from app.repositories.food_catalog.food_measure_weight_repository import (
+    FoodMeasureWeightRepository,
+)
 from app.repositories.food_catalog.food_nutrient_value_repository import (
     FoodNutrientValueRepository,
 )
@@ -97,6 +100,7 @@ class IUnitOfWork(ABC):
     food_repo: FoodRepository
     food_nutrient_value_repo: FoodNutrientValueRepository
     food_equivalence_repo: FoodEquivalenceRepository
+    food_measure_weight_repo: FoodMeasureWeightRepository
     food_intake_repo: FoodIntakeRepository
     food_outflow_repo: FoodOutflowRepository
     food_stock_repo: FoodStockRepository
