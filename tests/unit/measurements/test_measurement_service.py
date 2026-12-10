@@ -18,6 +18,7 @@ from app.domain.pagination import PaginatedResult
 from app.domain.subject import Sex
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
+    EstablishmentAccessDeniedError,
     EstablishmentNotFoundError,
     ForbiddenError,
     SubjectNotFoundError,
@@ -237,6 +238,24 @@ class TestRegisterPersistence:
         uow.measurement_repo.create.assert_not_called()
         uow.measurement_alert_repo.create_bulk.assert_not_called()
         uow.commit.assert_not_called()
+
+    async def test_replay_of_another_establishment_is_denied(
+        self, make_uow, make_measurement, valid_request, field_worker_actor
+    ):
+        """A replay requires access to the stored measurement's establishment."""
+        existing = make_measurement()
+        request = valid_request.model_copy(update={"id": existing.id})
+        uow = make_uow(relation=None)
+        uow.measurement_repo.get_by_id_with_assessments = AsyncMock(
+            return_value=(existing, ())
+        )
+
+        with pytest.raises(EstablishmentAccessDeniedError):
+            await MeasurementService(uow).register(request, field_worker_actor)
+
+        uow.user_establishment_repo.get_relation.assert_awaited_once_with(
+            field_worker_actor.user_id, existing.establishment_id
+        )
 
     async def test_id_race_on_conflict_replays_existing(
         self, make_uow, make_measurement, valid_request, admin_actor

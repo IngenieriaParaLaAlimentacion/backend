@@ -59,11 +59,18 @@ class MeasurementService:
             raise SubjectNotFoundError(str(subject_id))
         return subject
 
-    async def _find_replay(self, measurement_id: UUID) -> MeasurementDomain | None:
+    async def _find_replay(
+        self, measurement_id: UUID, actor: UserActor
+    ) -> MeasurementDomain | None:
         stored = await self.uow.measurement_repo.get_by_id_with_assessments(
             measurement_id
         )
-        return MeasurementDomain.from_db(*stored) if stored is not None else None
+        if stored is None:
+            return None
+        replay = MeasurementDomain.from_db(*stored)
+        # The stored row may belong to an establishment the request never named.
+        await check_establishment_access(self.uow, actor, replay.establishment_id)
+        return replay
 
     async def register(
         self,
@@ -79,10 +86,11 @@ class MeasurementService:
             SubjectNotFoundError: subject_id does not exist.
             EstablishmentNotFoundError: establishment_id does not exist.
             EstablishmentAccessDeniedError: field worker lacks approved access to
-                the establishment.
+                the establishment, or to the establishment of the replayed
+                measurement.
         """
         if data.id is not None:
-            existing = await self._find_replay(data.id)
+            existing = await self._find_replay(data.id, actor)
             if existing is not None:
                 return existing, False
 
@@ -108,7 +116,7 @@ class MeasurementService:
         except UniqueConstraintError:
             # Concurrent insert of the same id (race) -> treat as replay.
             if data.id is not None:
-                raced = await self._find_replay(data.id)
+                raced = await self._find_replay(data.id, actor)
                 if raced is not None:
                     return raced, False
             raise
