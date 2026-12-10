@@ -168,16 +168,19 @@ def test_indicators_follow_the_age(who, months, applicable):
 
 
 @pytest.mark.parametrize(
-    ("months", "posture", "equivalent_cm"),
+    ("indicator", "months", "posture", "equivalent_cm"),
     [
-        (12, None, 75.0),
-        (12, StatureMethod.STANDING, 75.7),
-        (36, None, 75.0),
-        (36, StatureMethod.RECUMBENT, 74.3),
+        (Indicator.LENGTH_FOR_AGE, 12, None, 75.0),
+        (Indicator.LENGTH_FOR_AGE, 12, StatureMethod.STANDING, 75.7),
+        (Indicator.HEIGHT_FOR_AGE, 36, None, 75.0),
+        (Indicator.HEIGHT_FOR_AGE, 36, StatureMethod.RECUMBENT, 74.3),
+        (Indicator.BMI_FOR_AGE, 36, StatureMethod.RECUMBENT, 74.3),
+        (Indicator.BMI_FOR_AGE, 72, StatureMethod.RECUMBENT, 74.3),
     ],
 )
-def test_the_other_posture_is_corrected_by_07_cm(who, months, posture, equivalent_cm):
-    indicator = Indicator.LENGTH_FOR_AGE if months < 24 else Indicator.HEIGHT_FOR_AGE
+def test_the_other_posture_is_corrected_by_07_cm(
+    who, indicator, months, posture, equivalent_cm
+):
     result = assess(who, indicator, Sex.FEMALE, months, height_cm=75, posture=posture)
     reference = assess(who, indicator, Sex.FEMALE, months, height_cm=equivalent_cm)
     assert result.z_score == pytest.approx(reference.z_score)

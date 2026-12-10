@@ -83,17 +83,34 @@ def _z_score(value: float, row: ReferenceRow, reference: IndicatorReference) -> 
     return boundary_score + (value - boundary) / step
 
 
-def _indicator_value(
-    data: AssessmentInput, reference: IndicatorReference
-) -> float | None:
-    if reference.indicator == Indicator.WEIGHT_FOR_AGE:
-        return data.weight_kg
-    if reference.indicator == Indicator.BMI_FOR_AGE:
-        return data.bmi if data.height_cm > 0 else None
-    if data.stature_method in (None, reference.stature_method):
+def _stature(data: AssessmentInput, stature_table: IndicatorReference) -> float | None:
+    if data.stature_method in (None, stature_table.stature_method):
         return data.height_cm
-    offset = reference.alternate_method_offset_cm
+    offset = stature_table.alternate_method_offset_cm
     return None if offset is None else data.height_cm + offset
+
+
+def _indicator_value(
+    data: AssessmentInput,
+    table: IndicatorReference,
+    months: int,
+    reference: GrowthReference,
+) -> float | None:
+    if table.indicator == Indicator.WEIGHT_FOR_AGE:
+        return data.weight_kg
+    stature_table: IndicatorReference | None = table
+    if table.indicator == Indicator.BMI_FOR_AGE:
+        # WHO computes BMI-for-age from the stature converted to the method
+        # the height-for-age table of the same age expects.
+        stature_table = reference.reference_for(Indicator.HEIGHT_FOR_AGE, months)
+    if stature_table is None:
+        return None
+    stature = _stature(data, stature_table)
+    if stature is None or stature <= 0:
+        return None
+    if table.indicator == Indicator.BMI_FOR_AGE:
+        return data.weight_kg / (stature / 100) ** 2
+    return stature
 
 
 def _evaluate_pediatric(
@@ -108,7 +125,7 @@ def _evaluate_pediatric(
     table = reference.reference_for(indicator, months)
     if table is None:
         return missing
-    value = _indicator_value(data, table)
+    value = _indicator_value(data, table, months, reference)
     if value is None or not math.isfinite(value) or value <= 0:
         return missing
     score = _z_score(value, table.rows_by_age[(data.sex, months)], table)
