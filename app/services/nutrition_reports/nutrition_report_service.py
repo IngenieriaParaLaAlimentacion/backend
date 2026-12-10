@@ -8,11 +8,13 @@ from pydantic import ValidationError
 from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.unit_of_work import IUnitOfWork
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.nutrition import MonthlyIntakeAnalysis, ReferenceProfile
 from app.domain.nutrition_report import NutritionReportListingParams, SummaryStatus
 from app.domain.pagination import PaginatedResult
 from app.domain.user import UserActor
 from app.exceptions.domain_exceptions import (
+    AiDisabledError,
     LlmClientError,
     LlmQuotaExhaustedError,
     LlmUnavailableError,
@@ -30,7 +32,7 @@ from app.schemas.nutrition_reports.nutrition_report_schema import (
     NutritionReportResponse,
     NutritionReportSummary,
 )
-from app.services.access import check_establishment_access
+from app.services.access import check_ai_enabled, check_establishment_access
 from app.services.nutrition.nutrition_service import NutritionService
 from app.services.nutrition_reports.analysis import build_analysis
 from app.services.nutrition_reports.pdf import render_report_pdf
@@ -241,7 +243,11 @@ class NutritionReportService:
     async def _generate(
         self, establishment_id: UUID, first_day: date, month: str, actor: UserActor
     ) -> NutritionReport:
-        """Calculate the month and have the AI write its summary."""
+        """Calculate the month and have the AI write its summary.
+
+        With AI turned off, the summary is left unavailable without calling the
+        AI, so it is written once AI is back on.
+        """
         analysis = await self.nutrition_service.analyze_monthly_intake(
             establishment_id, first_day.year, first_day.month, actor
         )
@@ -256,7 +262,10 @@ class NutritionReportService:
         summary = None
         summary_status = SummaryStatus.NOT_APPLICABLE
         if analysis.has_data:
-            summary = await self._write_summary(snapshot, establishment_id, first_day)
+            if await self._ai_enabled(establishment_id):
+                summary = await self._write_summary(
+                    snapshot, establishment_id, first_day
+                )
             summary_status = (
                 SummaryStatus.GENERATED if summary else SummaryStatus.UNAVAILABLE
             )
@@ -308,7 +317,14 @@ class NutritionReportService:
         await self.uow.commit()
 
     async def _write_summary_again(self, report: NutritionReport) -> None:
-        """Ask the AI again for the summary of a saved report, keeping its analysis."""
+        """Ask the AI again for the summary of a saved report, keeping its analysis.
+
+        With AI turned off, the report is kept as it is.
+        """
+        # The saved report is still returned; the summary is asked for again
+        # once AI is back on.
+        if not await self._ai_enabled(report.establishment_id):
+            return
         snapshot = NutritionReportAnalysis.model_validate(report.analysis)
         summary = await self._write_summary(
             snapshot, report.establishment_id, report.month
@@ -319,6 +335,14 @@ class NutritionReportService:
         report.summary_status = SummaryStatus.GENERATED
         await self.uow.nutrition_report_repo.update(report)
         await self.uow.commit()
+
+    async def _ai_enabled(self, establishment_id: UUID) -> bool:
+        """Return whether AI is on for the platform and the establishment."""
+        try:
+            await check_ai_enabled(self.uow, establishment_id)
+        except AiDisabledError:
+            return False
+        return True
 
     async def _write_summary(
         self, snapshot: NutritionReportAnalysis, establishment_id: UUID, month: date
@@ -332,6 +356,7 @@ class NutritionReportService:
                 prompt=build_prompt(snapshot),
                 response_schema=RESPONSE_SCHEMA,
                 models=settings.openrouter_report_models,
+                usage_context=AiUsageContext(AiFeature.REPORT, establishment_id),
             )
             return parse_summary(raw)
         except LlmQuotaExhaustedError:

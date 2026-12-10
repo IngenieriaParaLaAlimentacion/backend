@@ -1,6 +1,6 @@
 import uuid
 
-from sqlalchemy import Column, DateTime, Float, String, func
+from sqlalchemy import Boolean, Column, DateTime, Float, String, func, true
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import relationship
 
@@ -25,6 +25,7 @@ class Establishment(Base):
     city = Column(String, nullable=False)
     province = Column(String, nullable=False)
     characterization = Column(JSONB, nullable=True)
+    ai_enabled = Column(Boolean, nullable=False, server_default=true())
     created_at = Column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

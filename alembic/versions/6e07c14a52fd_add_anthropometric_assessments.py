@@ -6,7 +6,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from alembic import op
 
 revision = "6e07c14a52fd"
-down_revision = "b7f2e4c9a613"
+down_revision = "27253c7955a3"
 branch_labels = None
 depends_on = None
 

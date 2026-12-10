@@ -23,6 +23,7 @@ from .measurements.measurement_alert import MeasurementAlert
 from .measurements.measurement_assessment import MeasurementAssessment
 from .notifications import PushDeliveryJob, StaleEstablishmentCycle, UserPushDevice
 from .nutrition_reports.nutrition_report import NutritionReport
+from .platform import AiUsageRecord, PlatformSettings
 from .subjects.subject import Sex, Subject
 from .subjects.subject_event import SubjectEvent
 from .surveys.survey import Survey
@@ -69,6 +70,8 @@ __all__ = [
     "FoodOutflowItem",
     "FoodStock",
     "NutritionReport",
+    "PlatformSettings",
+    "AiUsageRecord",
     "PushDeliveryJob",
     "StaleEstablishmentCycle",
     "UserPushDevice",

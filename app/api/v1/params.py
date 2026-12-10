@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import Query, status
 
 from app.domain.activity import ActivityListingParams, ActivityType
+from app.domain.ai import AiFeature
 from app.domain.establishment import (
     EstablishmentCreationRequestListingParams,
     EstablishmentCreationRequestSortOrder,
@@ -36,6 +37,7 @@ from app.domain.nutrition_report import (
     NutritionReportListingParams,
     NutritionReportSortOrder,
 )
+from app.domain.storage import PhotoCleanupFilter
 from app.domain.subject import Sex, SubjectListingParams, SubjectSortOrder
 from app.domain.survey import (
     NAME_MAX,
@@ -455,4 +457,45 @@ class EstablishmentCreationRequestListingQuery(LocationQuery):
             province=self.province,
             status=self.status,
             sort_order=self.sort_order,
+        )
+
+
+@dataclass
+class AiUsageQuery:
+    date_from: Annotated[
+        date | None,
+        Query(
+            description="First day of the period, inclusive. Defaults to the first "
+            "day of the current month (Argentina time)."
+        ),
+    ] = None
+    date_to: Annotated[
+        date | None,
+        Query(
+            description="Last day of the period, inclusive. Defaults to today "
+            "(Argentina time)."
+        ),
+    ] = None
+    establishment_id: Annotated[
+        UUID | None, Query(description="Only the calls made for this establishment.")
+    ] = None
+    feature: Annotated[
+        AiFeature | None, Query(description="Only the calls made by this feature.")
+    ] = None
+
+
+@dataclass
+class PhotoCleanupQuery:
+    uploaded_before: Annotated[
+        date | None,
+        Query(description="Only photos uploaded before this day (Argentina time)."),
+    ] = None
+    establishment_id: Annotated[
+        UUID | None, Query(description="Only photos of this establishment.")
+    ] = None
+
+    def to_domain(self) -> PhotoCleanupFilter:
+        return PhotoCleanupFilter(
+            uploaded_before=self.uploaded_before,
+            establishment_id=self.establishment_id,
         )
