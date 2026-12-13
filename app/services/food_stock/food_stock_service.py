@@ -142,7 +142,8 @@ class FoodStockService:
         streams, so this only wires the row source to the exporter.
         """
         rows = (
-            FoodStockItemDomain.from_db(row)
+            # The CSV has no measures column, so streaming reads no factors.
+            FoodStockItemDomain.from_db(row, measures=())
             async for row in self.uow.food_stock_repo.stream_for_export(
                 establishment_id=establishment_id, params=params
             )

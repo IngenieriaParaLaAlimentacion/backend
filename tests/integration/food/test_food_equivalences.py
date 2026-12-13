@@ -15,6 +15,9 @@ async def test_get_factors_by_food_ids_gathers_each_requested_food(foods):
     from app.repositories.food_catalog.food_equivalence_repository import (
         FoodEquivalenceRepository,
     )
+    from app.repositories.food_catalog.food_measure_weight_repository import (
+        FoodMeasureWeightRepository,
+    )
 
     async with AsyncSessionLocal() as session:
         session.add_all(
@@ -26,7 +29,7 @@ async def test_get_factors_by_food_ids_gathers_each_requested_food(foods):
         )
         await session.commit()
 
-        repo = FoodEquivalenceRepository(session)
+        repo = FoodEquivalenceRepository(session, FoodMeasureWeightRepository(session))
         both = await repo.get_factors_by_food_ids([foods.rice, foods.eggs])
         eggs_only = await repo.get_factors_by_food_ids([foods.eggs])
         none = await repo.get_factors_by_food_ids([])

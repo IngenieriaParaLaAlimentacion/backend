@@ -61,7 +61,7 @@ The catalog list and detail, and the stock listing, carry `measures`, a list of 
 
 - the base unit first, with `"1"`;
 - then every measure that converts for that food;
-- each with its exact, unrounded base amount.
+- each with its base amount, not rounded to the base unit's precision. It is exact whenever the ratio terminates (`taza` of a liquid: `0.25`) and kept to 28 significant digits when it does not (a unit weighing 3 g, entered in `gramos`).
 
 A client renders its picker from this list and previews `quantity × base_per_measure` with the server's rounding. `base_per_measure` is the definition of the conversion: the server multiplies by exactly that value, with no intermediate rounding, and rounds once. A client doing the same exact multiplication therefore always previews what is stored, ties included. Shared test vectors (`tests/unit/food/measure_conversion_vectors.json`) run in both the backend and the mobile app. The list is also **capability detection**: a server without `measures` predates this feature, and a client must not send `measure` to it. An older server would silently ignore the field and store the number as if it were in the base unit.
 

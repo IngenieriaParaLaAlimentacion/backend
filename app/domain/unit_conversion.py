@@ -5,7 +5,12 @@ from enum import Enum, StrEnum
 from types import MappingProxyType
 from typing import NamedTuple, assert_never
 
-from app.domain.food_catalog import HOUSEHOLD_MEASURES, EntryMeasure, MeasurementUnit
+from app.domain.food_catalog import (
+    HOUSEHOLD_MEASURES,
+    EntryMeasure,
+    MeasurementUnit,
+    MeasureOption,
+)
 from app.domain.printed_quantity import MAX_LINE_QUANTITY
 from app.domain.printed_unit import PrintedUnit, normalize_printed_unit
 
@@ -67,6 +72,10 @@ class ConversionFactors:
     )
 
     def __post_init__(self) -> None:
+        # A read-only copy, so the caller's dict cannot change a frozen instance.
+        object.__setattr__(
+            self, "measure_grams", MappingProxyType(dict(self.measure_grams))
+        )
         for name in ("density_g_ml", "unit_weight_g"):
             value = getattr(self, name)
             if value is not None and value <= 0:
@@ -97,19 +106,6 @@ class Unconverted:
 
 
 ConversionResult = Converted | Unconverted
-
-
-@dataclass(frozen=True)
-class MeasureOption:
-    """A measure a food accepts and how much of its base unit one of it is.
-
-    ``base_per_measure`` is exact, not rounded: a quantity entered in
-    ``measure`` converts to ``quantity * base_per_measure`` rounded to the base
-    unit's precision.
-    """
-
-    measure: EntryMeasure
-    base_per_measure: Decimal
 
 
 class _Dimension(Enum):
@@ -278,7 +274,7 @@ def to_base_unit(
 def allowed_measures(
     base_unit: MeasurementUnit, factors: ConversionFactors
 ) -> list[MeasureOption]:
-    """List the measures a food converts from, each with its exact base amount.
+    """List the measures a food converts from, each with its base amount.
 
     The food's base unit comes first, then every other measure that converts,
     in ``EntryMeasure`` order.
@@ -336,8 +332,9 @@ def _base_per(
 ) -> Decimal | ConversionFailure:
     """Return how much of ``base_unit`` one ``source`` is, or why it is unknown.
 
-    ``grams_per_source`` is only read when the two dimensions differ. The result
-    is not rounded beyond the default decimal precision.
+    ``grams_per_source`` is only read when the two dimensions differ. A ratio
+    of grams that does not terminate, such as a unit weighing 3 g, is rounded
+    to the default decimal precision (28 significant digits).
     """
     base = _BASE_UNIT_MEASURE[base_unit]
     if source.dimension is base.dimension:

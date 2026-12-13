@@ -1,15 +1,11 @@
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import TYPE_CHECKING, NamedTuple
+from typing import NamedTuple
 from uuid import UUID
 
 from app.domain.common_domains import IdentifierRefDomain, normalize_optional_str
-
-if TYPE_CHECKING:
-    # unit_conversion imports MeasurementUnit from this module.
-    from app.domain.unit_conversion import MeasureOption
 
 
 class MeasurementUnit(StrEnum):
@@ -53,6 +49,20 @@ class EntryMeasure(StrEnum):
     CUCHARADA = "cucharada"
     CUCHARA_POSTRE = "cuchara_postre"
     CUCHARADITA = "cucharadita"
+
+
+@dataclass(frozen=True)
+class MeasureOption:
+    """A measure a food accepts and how much of its base unit one of it is.
+
+    ``base_per_measure`` is kept to 28 significant digits, not rounded to the
+    base unit's precision: a quantity entered in ``measure`` converts to
+    ``quantity * base_per_measure``, multiplied exactly and then rounded to the
+    base unit's precision.
+    """
+
+    measure: EntryMeasure
+    base_per_measure: Decimal
 
 
 # The measures whose grams may come from a per-food row in food_measure_weights.
@@ -113,12 +123,10 @@ class FoodListItemDomain:
     name: str
     base_unit: MeasurementUnit
     category: IdentifierRefDomain
-    measures: list["MeasureOption"] = field(default_factory=list)
+    measures: list[MeasureOption]
 
     @classmethod
-    def from_db(
-        cls, food, measures: Sequence["MeasureOption"] = ()
-    ) -> "FoodListItemDomain":
+    def from_db(cls, food, measures: Sequence[MeasureOption]) -> "FoodListItemDomain":
         """Build a list item from a food row with ``category`` loaded."""
         return cls(
             id=food.id,
@@ -197,12 +205,10 @@ class FoodDetailDomain:
     base_unit: MeasurementUnit
     category: IdentifierRefDomain
     nutrients: list[FoodNutrientValueDomain]
-    measures: list["MeasureOption"] = field(default_factory=list)
+    measures: list[MeasureOption]
 
     @classmethod
-    def from_db(
-        cls, food, measures: Sequence["MeasureOption"] = ()
-    ) -> "FoodDetailDomain":
+    def from_db(cls, food, measures: Sequence[MeasureOption]) -> "FoodDetailDomain":
         """Build from a food row with ``category`` and ``nutrient_values``
         (each with its ``nutrient``) loaded.
 

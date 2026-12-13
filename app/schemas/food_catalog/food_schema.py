@@ -20,9 +20,10 @@ class FoodMeasureOption(BaseModel):
     measure: EntryMeasure
     base_per_measure: PlainDecimal = Field(
         description=(
-            "Exact base-unit amount of one `measure`. A quantity in `measure` "
-            "registers as quantity × base_per_measure, rounded half-to-even to "
-            "0.001 (kilogramos, litros) or to a whole number (unidades)."
+            "Base-unit amount of one `measure`, to 28 significant digits. A "
+            "quantity in `measure` registers as quantity × base_per_measure, "
+            "multiplied exactly and rounded half-to-even to 0.001 (kilogramos, "
+            "litros) or to a whole number (unidades)."
         )
     )
 

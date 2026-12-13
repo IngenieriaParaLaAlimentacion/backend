@@ -483,3 +483,13 @@ def test_measure_grams_must_be_positive_household_weights(measure_grams):
     """Own grams are only held for household measures, and must be positive."""
     with pytest.raises(ValueError):
         ConversionFactors(measure_grams=measure_grams)
+
+
+def test_conversion_factors_do_not_follow_later_changes_to_the_given_grams():
+    """Changing the dict the factors were built from leaves them as they were."""
+    measure_grams = {M.CUCHARADA: Decimal(10)}
+    factors = ConversionFactors(measure_grams=measure_grams)
+
+    measure_grams[M.CUCHARADA] = Decimal(99)
+
+    assert factors.measure_grams == {M.CUCHARADA: Decimal(10)}

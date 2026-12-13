@@ -6,17 +6,19 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.food_catalog import EntryMeasure
 from app.domain.unit_conversion import ConversionFactors
 from app.models.food_catalog.food_equivalence import FoodEquivalence
-from app.models.food_catalog.food_measure_weight import FoodMeasureWeight
+from app.repositories.food_catalog.food_measure_weight_repository import (
+    FoodMeasureWeightRepository,
+)
 
 
 class FoodEquivalenceRepository:
     """Persistence operations for FoodEquivalence entities."""
 
-    def __init__(self, db: AsyncSession):
+    def __init__(self, db: AsyncSession, measure_weights: FoodMeasureWeightRepository):
         self.db = db
+        self.measure_weights = measure_weights
 
     async def create(self, equivalence: FoodEquivalence) -> FoodEquivalence:
         """Stage a new food equivalence for insertion."""
@@ -44,7 +46,7 @@ class FoodEquivalenceRepository:
 
         Every requested food is in the mapping; one with no equivalence and no
         measure weight gets empty ``ConversionFactors``. ``measure_grams`` holds
-        the food's rows of ``food_measure_weights``.
+        the food's measure weights, read through ``measure_weights``.
         """
         if not food_ids:
             return {}
@@ -59,22 +61,13 @@ class FoodEquivalenceRepository:
             # Each kind's value is named after the ConversionFactors field it fills.
             values[food_id][kind.value] = value
 
-        measure_weights = await self.db.execute(
-            select(
-                FoodMeasureWeight.food_id,
-                FoodMeasureWeight.measure,
-                FoodMeasureWeight.grams,
-            ).where(FoodMeasureWeight.food_id.in_(food_ids))
-        )
         # The table's CHECK limits measure to the household ones, the only keys
         # ConversionFactors accepts.
-        measure_grams: dict[UUID, dict[EntryMeasure, Decimal]] = defaultdict(dict)
-        for food_id, measure, grams in measure_weights.all():
-            measure_grams[food_id][measure] = grams
+        measure_grams = await self.measure_weights.get_grams_by_food_ids(food_ids)
 
         return {
             food_id: ConversionFactors(
-                **values[food_id], measure_grams=measure_grams[food_id]
+                **values[food_id], measure_grams=measure_grams.get(food_id, {})
             )
             for food_id in food_ids
         }
