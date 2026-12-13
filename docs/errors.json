@@ -433,6 +433,12 @@
       "description": "Exception raised when authorization fails."
     },
     {
+      "type": "/errors/unconvertible-quantity",
+      "status": 422,
+      "exception": "UnconvertibleQuantityError",
+      "description": "Raised when a line's quantity cannot be converted to its food's base unit."
+    },
+    {
       "type": "/errors/unsupported-image-type",
       "status": 422,
       "exception": "UnsupportedImageTypeError",

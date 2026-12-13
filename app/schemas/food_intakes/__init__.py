@@ -1,4 +1,5 @@
 from .food_intake_schema import (
+    EnteredQuantityResponse,
     FoodIntakeRequest,
     FoodIntakeResponse,
     FoodLineRequest,
@@ -7,6 +8,7 @@ from .food_intake_schema import (
 from .receipt_schema import ProposedFoodLine, ReceiptProposalResponse
 
 __all__ = [
+    "EnteredQuantityResponse",
     "FoodIntakeRequest",
     "FoodIntakeResponse",
     "FoodLineRequest",

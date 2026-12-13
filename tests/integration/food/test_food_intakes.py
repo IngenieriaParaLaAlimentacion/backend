@@ -38,8 +38,16 @@ async def responsible(app):
         return user
 
 
+# The order of an item tuple; the entered pair is optional.
+_ITEM_FIELDS = ("food_id", "quantity", "entered_quantity", "entered_measure")
+
+
 def _build_intake(establishment_id, responsible_id, items, **overrides):
-    """Build an unsaved FoodIntake with one FoodIntakeItem per (food_id, qty)."""
+    """Build an unsaved FoodIntake with one FoodIntakeItem per item tuple.
+
+    Each tuple is ``(food_id, quantity)``, optionally followed by
+    ``entered_quantity`` and ``entered_measure``.
+    """
     from app.domain.food_intake import FoodIntakeOriginType, FoodIntakeSource
     from app.models.food_intakes.food_intake import FoodIntake
     from app.models.food_intakes.food_intake_item import FoodIntakeItem
@@ -54,10 +62,7 @@ def _build_intake(establishment_id, responsible_id, items, **overrides):
         **overrides,
     }
     intake = FoodIntake(**fields)
-    intake.items = [
-        FoodIntakeItem(food_id=food_id, quantity=quantity)
-        for food_id, quantity in items
-    ]
+    intake.items = [FoodIntakeItem(**dict(zip(_ITEM_FIELDS, item))) for item in items]
     return intake
 
 
@@ -257,6 +262,22 @@ class TestConstraints:
             await _persist(
                 _build_intake(
                     db_establishment.id, responsible.id, [(foods.rice, Decimal("0"))]
+                )
+            )
+
+    @pytest.mark.parametrize(
+        ("entered_quantity", "entered_measure"),
+        [(Decimal("3"), None), (None, "unidades"), (Decimal("0"), "unidades")],
+    )
+    async def test_entered_amount_needs_a_positive_quantity_and_a_measure(
+        self, db_establishment, responsible, foods, entered_quantity, entered_measure
+    ):
+        with pytest.raises(IntegrityError):
+            await _persist(
+                _build_intake(
+                    db_establishment.id,
+                    responsible.id,
+                    [(foods.rice, Decimal("0.6"), entered_quantity, entered_measure)],
                 )
             )
 

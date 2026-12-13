@@ -1,4 +1,5 @@
 import uuid
+from decimal import Decimal
 
 import pytest
 
@@ -580,7 +581,7 @@ class TestMovementDetail:
             INTAKES_URL,
             json=_intake_body(
                 db_establishment.id,
-                [(foods.rice, "2.5"), (foods.eggs, "12")],
+                [(foods.rice, "2500", "gramos"), (foods.eggs, "12")],
                 comments="Donación",
             ),
             headers=headers,
@@ -620,6 +621,10 @@ class TestMovementDetail:
             ("Arroz", "kilogramos", "2.500"),
             ("Huevo", "unidades", "12.000"),
         }
+        entered = {line["food"]["name"]: line["entered"] for line in body["items"]}
+        assert entered["Arroz"]["measure"] == "gramos"
+        assert Decimal(entered["Arroz"]["quantity"]) == 2500
+        assert entered["Huevo"] is None
 
     async def test_an_outflow_detail_has_the_same_shape(
         self, client, field_worker_with_access, db_establishment, foods

@@ -1055,6 +1055,31 @@ class InsufficientStockError(ConflictError):
         )
 
 
+class UnconvertibleQuantityError(UnprocessableEntityError):
+    """Raised when a line's quantity cannot be converted to its food's base unit.
+
+    Carries the line's food, the measure it was entered in and why it did not
+    convert, so a client can point at the line and offer another measure.
+
+    Args:
+        food_id (str): The food of the line that did not convert.
+        measure (str): The measure the quantity was entered in.
+        reason (str): Why it did not convert: missing_density,
+            missing_unit_weight, missing_measure_weight, rounds_to_zero or
+            exceeds_max_quantity.
+    """
+
+    error_type = "unconvertible-quantity"
+
+    def __init__(self, food_id: str, measure: str, reason: str):
+        super().__init__(
+            "Unconvertible quantity",
+            f"The quantity entered in {measure} for food {food_id} cannot be "
+            f"converted to the food's base unit ({reason}).",
+            extensions={"food_id": food_id, "measure": measure, "reason": reason},
+        )
+
+
 class UnsupportedImageTypeError(UnprocessableEntityError):
     """Raised when an uploaded image's content type is not in the allow-list.
 

@@ -10,6 +10,7 @@ from app.domain.food_catalog import (
 from app.domain.pagination import PaginatedResult
 from app.exceptions.domain_exceptions import FoodNotFoundError
 from app.models.food_catalog.food_category import FoodCategory
+from app.services.food_lines import measures_for
 
 
 class FoodService:
@@ -25,7 +26,8 @@ class FoodService:
         return await self.uow.food_category_repo.get_all(params.sort_order)
 
     async def get_food(self, food_id: UUID) -> FoodDetailDomain:
-        """Return a food's full detail, including its nutrient composition.
+        """Return a food's full detail, including its nutrient composition and
+        the measures it accepts.
 
         Raises:
             FoodNotFoundError: If no food with that id exists.
@@ -33,7 +35,8 @@ class FoodService:
         food = await self.uow.food_repo.get_by_id(food_id)
         if food is None:
             raise FoodNotFoundError(str(food_id))
-        return FoodDetailDomain.from_db(food)
+        measures = await measures_for(self.uow, [food])
+        return FoodDetailDomain.from_db(food, measures=measures[food.id])
 
     async def list_foods(
         self,
@@ -41,14 +44,19 @@ class FoodService:
         page_size: int,
         params: FoodListingParams,
     ) -> PaginatedResult[FoodListItemDomain]:
-        """Return a paginated, filtered and sorted list of foods."""
+        """Return a paginated, filtered and sorted list of foods, each with the
+        measures it accepts."""
         page = max(1, page)
         offset = (page - 1) * page_size
         foods, total = await self.uow.food_repo.list(
             limit=page_size, offset=offset, params=params
         )
+        measures = await measures_for(self.uow, foods)
         return PaginatedResult.build(
-            items=[FoodListItemDomain.from_db(food) for food in foods],
+            items=[
+                FoodListItemDomain.from_db(food, measures=measures[food.id])
+                for food in foods
+            ],
             total=total,
             page=page,
             page_size=page_size,

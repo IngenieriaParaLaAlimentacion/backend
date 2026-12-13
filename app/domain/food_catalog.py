@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -27,6 +28,54 @@ class EquivalenceMatchType(StrEnum):
 
     DIRECT = "direct"
     FAMILY = "family"
+
+
+class EntryMeasure(StrEnum):
+    """A measure a food movement line can be entered in.
+
+    ``kilogramos``, ``litros`` and ``unidades`` share their value with
+    ``MeasurementUnit``, so ``EntryMeasure(base_unit.value)`` is a food's own
+    base unit as a measure.
+    """
+
+    GRAMOS = "gramos"
+    KILOGRAMOS = "kilogramos"
+    MILILITROS = "mililitros"
+    LITROS = "litros"
+    UNIDADES = "unidades"
+    TAZA = "taza"
+    VASO = "vaso"
+    CUCHARON = "cucharon"
+    CUCHARADA = "cucharada"
+    CUCHARA_POSTRE = "cuchara_postre"
+    CUCHARADITA = "cucharadita"
+
+
+@dataclass(frozen=True)
+class MeasureOption:
+    """A measure a food accepts and how much of its base unit one of it is.
+
+    ``base_per_measure`` is kept to 28 significant digits, not rounded to the
+    base unit's precision: a quantity entered in ``measure`` converts to
+    ``quantity * base_per_measure``, multiplied exactly and then rounded to the
+    base unit's precision.
+    """
+
+    measure: EntryMeasure
+    base_per_measure: Decimal
+
+
+# The measures whose grams may come from a per-food row in food_measure_weights.
+HOUSEHOLD_MEASURES: frozenset[EntryMeasure] = frozenset(
+    {
+        EntryMeasure.TAZA,
+        EntryMeasure.VASO,
+        EntryMeasure.CUCHARON,
+        EntryMeasure.CUCHARADA,
+        EntryMeasure.CUCHARA_POSTRE,
+        EntryMeasure.CUCHARADITA,
+    }
+)
 
 
 class NutrientGroup(StrEnum):
@@ -66,16 +115,18 @@ class FoodCategoryListingParams:
 
 @dataclass
 class FoodListItemDomain:
-    """A summarized food row for the catalog listing view."""
+    """A summarized food row for the catalog listing view, with the measures
+    the food accepts."""
 
     id: UUID
     code: str
     name: str
     base_unit: MeasurementUnit
     category: IdentifierRefDomain
+    measures: list[MeasureOption]
 
     @classmethod
-    def from_db(cls, food) -> "FoodListItemDomain":
+    def from_db(cls, food, measures: Sequence[MeasureOption]) -> "FoodListItemDomain":
         """Build a list item from a food row with ``category`` loaded."""
         return cls(
             id=food.id,
@@ -83,6 +134,7 @@ class FoodListItemDomain:
             name=food.name,
             base_unit=food.base_unit,
             category=IdentifierRefDomain.from_db(food.category),
+            measures=list(measures),
         )
 
 
@@ -144,7 +196,8 @@ _NUTRIENT_GROUP_ORDER = {
 
 @dataclass
 class FoodDetailDomain:
-    """A food's full detail, including its nutrient composition."""
+    """A food's full detail, including its nutrient composition and the
+    measures it accepts."""
 
     id: UUID
     code: str
@@ -152,9 +205,10 @@ class FoodDetailDomain:
     base_unit: MeasurementUnit
     category: IdentifierRefDomain
     nutrients: list[FoodNutrientValueDomain]
+    measures: list[MeasureOption]
 
     @classmethod
-    def from_db(cls, food) -> "FoodDetailDomain":
+    def from_db(cls, food, measures: Sequence[MeasureOption]) -> "FoodDetailDomain":
         """Build from a food row with ``category`` and ``nutrient_values``
         (each with its ``nutrient``) loaded.
 
@@ -173,4 +227,5 @@ class FoodDetailDomain:
             base_unit=food.base_unit,
             category=IdentifierRefDomain.from_db(food.category),
             nutrients=nutrients,
+            measures=list(measures),
         )

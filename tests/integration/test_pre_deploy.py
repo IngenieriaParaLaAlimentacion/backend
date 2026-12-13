@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -18,7 +20,7 @@ from seed_food_catalog import seed_food_catalog
 from seed_superadmin import create_super_admin
 
 
-def test_head_migration_downgrades_and_upgrades(postgres_url, app):
+async def test_head_migration_downgrades_and_upgrades(postgres_url, app):
     """Exercise the head revision, including a head that merges two branches."""
     asyncpg_url = postgres_url.replace(
         "postgresql+psycopg2://", "postgresql+asyncpg://", 1
@@ -40,16 +42,20 @@ def test_head_migration_downgrades_and_upgrades(postgres_url, app):
             )
 
     settings.database_url = asyncpg_url
+    # Alembic's env.py calls asyncio.run, which cannot nest in the test's loop.
     try:
         assert revisions() == {head}
-        command.downgrade(config, parents[0])
+        await asyncio.to_thread(command.downgrade, config, parents[0])
         assert revisions() == set(parents)
-        command.upgrade(config, "head")
+        await asyncio.to_thread(command.upgrade, config, "head")
         assert revisions() == {head}
     finally:
-        command.upgrade(config, "head")
+        await asyncio.to_thread(command.upgrade, config, "head")
         settings.database_url = original_url
         engine.dispose()
+        # Recreated tables get new OIDs; pooled asyncpg connections would replay
+        # stale prepared statements against them, so the app pool starts fresh.
+        await db_module.engine.dispose()
 
 
 @pytest.mark.asyncio

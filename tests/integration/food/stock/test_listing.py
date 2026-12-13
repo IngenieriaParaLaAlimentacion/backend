@@ -124,6 +124,9 @@ class TestStockListing:
         assert first["unit"] == "kilogramos"
         assert first["category"]["name"] == "Cereales"
         assert first["quantity"] == "10.000"
+        measures = first["measures"]
+        assert measures[0] == {"measure": "kilogramos", "base_per_measure": "1"}
+        assert {"measure": "gramos", "base_per_measure": "0.001"} in measures
 
     async def test_only_available_hides_depleted_foods(
         self, client, field_worker_with_access, db_establishment, foods

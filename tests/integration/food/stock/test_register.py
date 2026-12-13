@@ -10,6 +10,7 @@ from tests.integration.food.stock.helpers import (
     _intake_body,
     _outflow_body,
 )
+from tests.integration.helpers import seed_conversion_factors
 
 
 class TestRegisterIntake:
@@ -33,7 +34,112 @@ class TestRegisterIntake:
         assert len(body["items"]) == 2
         units = {item["food"]["name"]: item["unit"] for item in body["items"]}
         assert units == {"Arroz": "kilogramos", "Huevo": "unidades"}
+        # Lines sent without a measure, as older clients do, carry no entry.
+        assert all(item["entered"] is None for item in body["items"])
         assert await _balance(db_establishment.id, foods.rice) == Decimal("25.500")
+
+    async def test_a_measured_line_is_converted_and_echoes_what_was_entered(
+        self, client, field_worker_with_access, db_establishment, foods
+    ) -> None:
+        headers, _ = field_worker_with_access
+        await seed_conversion_factors(foods.eggs, unit_weight_g="50")
+
+        response = await client.post(
+            INTAKES_URL,
+            json=_intake_body(
+                db_establishment.id,
+                [(foods.rice, "500", "gramos"), (foods.eggs, "600", "gramos")],
+            ),
+            headers=headers,
+        )
+
+        assert response.status_code == 201
+        rice, eggs = response.json()["items"]
+        assert Decimal(rice["quantity"]) == Decimal("0.5")
+        assert rice["entered"]["measure"] == "gramos"
+        assert Decimal(rice["entered"]["quantity"]) == 500
+        assert Decimal(eggs["quantity"]) == 12
+        assert await _balance(db_establishment.id, foods.rice) == Decimal("0.500")
+        assert await _balance(db_establishment.id, foods.eggs) == Decimal("12.000")
+
+    async def test_a_household_measure_uses_the_food_specific_grams(
+        self, client, field_worker_with_access, db_establishment, foods
+    ) -> None:
+        headers, _ = field_worker_with_access
+        await seed_conversion_factors(
+            foods.rice, density_g_ml="0.85", measure_grams={"cucharada": "10"}
+        )
+
+        response = await client.post(
+            INTAKES_URL,
+            json=_intake_body(db_establishment.id, [(foods.rice, "3", "cucharada")]),
+            headers=headers,
+        )
+
+        assert response.status_code == 201
+        # 3 x 10 g, not the 3 x 15 ml x 0.85 the density would give.
+        assert await _balance(db_establishment.id, foods.rice) == Decimal("0.030")
+
+    async def test_an_unconvertible_line_answers_422_and_persists_nothing(
+        self, client, field_worker_with_access, db_establishment, foods, app
+    ) -> None:
+        from sqlalchemy import func, select
+
+        from app.db.database import AsyncSessionLocal
+        from app.models.food_intakes.food_intake import FoodIntake
+
+        headers, _ = field_worker_with_access
+        await seed_conversion_factors(foods.eggs, unit_weight_g="50")
+
+        response = await client.post(
+            INTAKES_URL,
+            json=_intake_body(
+                db_establishment.id,
+                [(foods.rice, "1"), (foods.eggs, "10", "gramos")],
+            ),
+            headers=headers,
+        )
+
+        assert response.status_code == 422
+        body = response.json()
+        assert body["type"] == "/errors/unconvertible-quantity"
+        assert body["food_id"] == str(foods.eggs)
+        assert body["measure"] == "gramos"
+        assert body["reason"] == "rounds_to_zero"
+        assert await _balance(db_establishment.id, foods.rice) is None
+        assert await _balance(db_establishment.id, foods.eggs) is None
+        async with AsyncSessionLocal() as session:
+            count = await session.execute(select(func.count()).select_from(FoodIntake))
+            assert count.scalar_one() == 0
+
+    async def test_a_replayed_measured_intake_returns_the_stored_entry(
+        self, client, field_worker_with_access, db_establishment, foods
+    ) -> None:
+        """A replay answers with what was stored, whatever the re-sent body says."""
+        headers, _ = field_worker_with_access
+        intake_id = str(uuid.uuid4())
+
+        first = await client.post(
+            INTAKES_URL,
+            json=_intake_body(
+                db_establishment.id, [(foods.rice, "500", "gramos")], id=intake_id
+            ),
+            headers=headers,
+        )
+        second = await client.post(
+            INTAKES_URL,
+            json=_intake_body(
+                db_establishment.id, [(foods.rice, "500", "kilogramos")], id=intake_id
+            ),
+            headers=headers,
+        )
+
+        assert first.status_code == 201
+        assert second.status_code == 200
+        (line,) = second.json()["items"]
+        assert line["entered"]["measure"] == "gramos"
+        assert Decimal(line["entered"]["quantity"]) == 500
+        assert await _balance(db_establishment.id, foods.rice) == Decimal("0.500")
 
     async def test_replayed_intake_does_not_double_the_stock(
         self, client, field_worker_with_access, db_establishment, foods
@@ -353,6 +459,34 @@ class TestRegisterOutflow:
         assert response.json()["food_id"] == str(foods.eggs)
         assert await _balance(db_establishment.id, foods.rice) == Decimal("10.000")
         assert await _balance(db_establishment.id, foods.eggs) == Decimal("5.000")
+
+    async def test_a_measured_outflow_beyond_the_stock_answers_409_in_the_base_unit(
+        self, client, field_worker_with_access, db_establishment, foods
+    ) -> None:
+        headers, _ = field_worker_with_access
+        await client.post(
+            INTAKES_URL,
+            json=_intake_body(db_establishment.id, [(foods.rice, "10")]),
+            headers=headers,
+        )
+        spent = await client.post(
+            OUTFLOWS_URL,
+            json=_outflow_body(db_establishment.id, [(foods.rice, "500", "gramos")]),
+            headers=headers,
+        )
+
+        response = await client.post(
+            OUTFLOWS_URL,
+            json=_outflow_body(db_establishment.id, [(foods.rice, "11000", "gramos")]),
+            headers=headers,
+        )
+
+        assert spent.status_code == 201
+        assert response.status_code == 409
+        body = response.json()
+        assert Decimal(body["requested"]) == Decimal("11")
+        assert body["available"] == "9.500"
+        assert await _balance(db_establishment.id, foods.rice) == Decimal("9.500")
 
     async def test_outflow_of_a_never_received_food_answers_409(
         self, client, field_worker_with_access, db_establishment, foods
