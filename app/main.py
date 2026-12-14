@@ -66,7 +66,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Ingenieria para la Alimentación", version="1.0.0", lifespan=lifespan
+    title="Ingenieria para la Alimentación", version="1.1.0", lifespan=lifespan
 )
 register_exception_handlers(app)
 
