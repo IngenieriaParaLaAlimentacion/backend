@@ -7,7 +7,7 @@ import pytest
 import pytest_asyncio
 from fastapi import status
 
-from tests.integration.helpers import bmi_for
+from tests.integration.helpers import alerts_for, bmi_for
 from tests.integration.urls import DASHBOARD_URL
 
 MAP_URL = "/api/v1/establishments/map"
@@ -36,9 +36,7 @@ async def scenario(app) -> Scenario:
     from app.models.auth.user import User
     from app.models.establishments.establishment import Establishment
     from app.models.measurements.measurement import Measurement
-    from app.models.measurements.measurement_alert import MeasurementAlert
     from app.models.subjects.subject import Subject
-    from app.reference_data.anthropometry import evaluate_alerts
 
     def _establishment(
         name: str, city: str, province: str, latitude: float, longitude: float
@@ -109,20 +107,7 @@ async def scenario(app) -> Scenario:
         await session.flush()
 
         for measurement, bmi, subject, measured_at in pending_alerts:
-            for alert_type, severity, detail in evaluate_alerts(
-                bmi=bmi,
-                sex=subject.sex,
-                birth_date=subject.birth_date,
-                measured_at=measured_at,
-            ):
-                session.add(
-                    MeasurementAlert(
-                        measurement_id=measurement.id,
-                        alert_type=alert_type,
-                        severity=severity,
-                        detail=detail,
-                    )
-                )
+            session.add_all(alerts_for(measurement, subject))
 
         await session.commit()
 
@@ -238,9 +223,7 @@ async def multi_reading_scenario(app) -> MultiReadingScenario:
     from app.models.auth.user import User
     from app.models.establishments.establishment import Establishment
     from app.models.measurements.measurement import Measurement
-    from app.models.measurements.measurement_alert import MeasurementAlert
     from app.models.subjects.subject import Subject
-    from app.reference_data.anthropometry import evaluate_alerts
 
     normal = (20.0, 118.0)
     severely_wasted = (10.5, 120.0)
@@ -299,20 +282,7 @@ async def multi_reading_scenario(app) -> MultiReadingScenario:
             )
             session.add(measurement)
             await session.flush()
-            for alert_type, severity, detail in evaluate_alerts(
-                bmi=bmi,
-                sex=subject.sex,
-                birth_date=subject.birth_date,
-                measured_at=measured_at,
-            ):
-                session.add(
-                    MeasurementAlert(
-                        measurement_id=measurement.id,
-                        alert_type=alert_type,
-                        severity=severity,
-                        detail=detail,
-                    )
-                )
+            session.add_all(alerts_for(measurement, subject))
 
         await session.commit()
 

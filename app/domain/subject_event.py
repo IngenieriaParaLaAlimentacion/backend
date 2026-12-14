@@ -9,6 +9,7 @@ class SubjectEventType(StrEnum):
     """All possible subject lifecycle event types recorded in the audit log."""
 
     SUBJECT_CREATED = "SUBJECT_CREATED"
+    MEASUREMENT_CORRECTED = "MEASUREMENT_CORRECTED"
     SUBJECT_UPDATED = "SUBJECT_UPDATED"
 
 

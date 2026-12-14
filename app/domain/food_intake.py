@@ -5,8 +5,26 @@ from enum import StrEnum
 from uuid import UUID
 
 from app.domain.common_domains import IdentifierRefDomain
-from app.domain.food_catalog import MeasurementUnit
+from app.domain.food_catalog import EntryMeasure, MeasurementUnit
 from app.domain.measurement import EstablishmentRefDomain
+
+# Receipt photos are stored under this prefix, one folder per establishment:
+# ``food-intake-receipts/{establishment_id}/{uuid}.{ext}``.
+RECEIPT_PHOTO_PREFIX = "food-intake-receipts/"
+
+
+def establishment_of(photo_key: str) -> UUID | None:
+    """Return the establishment a receipt photo key belongs to, or None when the
+    key does not follow the receipt photo layout."""
+    if not photo_key.startswith(RECEIPT_PHOTO_PREFIX):
+        return None
+    folder, _, name = photo_key.removeprefix(RECEIPT_PHOTO_PREFIX).partition("/")
+    if not name:
+        return None
+    try:
+        return UUID(folder)
+    except ValueError:
+        return None
 
 
 class FoodIntakeSource(StrEnum):
@@ -31,12 +49,25 @@ class FoodIntakeOriginType(StrEnum):
 
 
 @dataclass
+class EnteredQuantityDomain:
+    """A line's quantity as the user typed it, in the measure they chose."""
+
+    quantity: Decimal
+    measure: EntryMeasure
+
+
+@dataclass
 class FoodLineDomain:
-    """One food line of a movement, with the unit resolved from the catalog."""
+    """One food line of a movement, with the unit resolved from the catalog.
+
+    ``quantity`` is in ``unit``; ``entered`` is what the user typed when the
+    line was sent in another measure, and None otherwise.
+    """
 
     food: IdentifierRefDomain
     unit: MeasurementUnit
     quantity: Decimal
+    entered: EnteredQuantityDomain | None = None
 
     @classmethod
     def from_db(cls, item) -> "FoodLineDomain":
@@ -45,6 +76,14 @@ class FoodLineDomain:
             food=IdentifierRefDomain.from_db(item.food),
             unit=item.food.base_unit,
             quantity=item.quantity,
+            entered=(
+                EnteredQuantityDomain(
+                    quantity=item.entered_quantity, measure=item.entered_measure
+                )
+                # The database keeps both entered columns null or both set.
+                if item.entered_measure is not None
+                else None
+            ),
         )
 
 

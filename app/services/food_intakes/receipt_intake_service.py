@@ -11,11 +11,13 @@ from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.object_storage import IObjectStorage
 from app.core.interfaces.unit_of_work import IUnitOfWork
-from app.domain.food_intake import FoodIntakeDomain
+from app.domain.ai import AiFeature, AiUsageContext
+from app.domain.food_intake import RECEIPT_PHOTO_PREFIX, FoodIntakeDomain
 from app.domain.printed_quantity import parse_printed_quantity
 from app.domain.unit_conversion import ConversionFactors, prefill_from_printed
 from app.domain.user import UserActor
 from app.exceptions.domain_exceptions import (
+    AiDisabledError,
     ImageContentMismatchError,
     ImageTooLargeError,
     LlmClientError,
@@ -31,8 +33,9 @@ from app.schemas.food_intakes.receipt_schema import (
     ReceiptExtraction,
     ReceiptProposalResponse,
 )
-from app.services.access import check_establishment_access
+from app.services.access import check_ai_enabled, check_establishment_access
 from app.services.food_intakes.food_intake_service import FoodIntakeService
+from app.services.food_lines import resolve_lines
 
 logger = structlog.get_logger()
 
@@ -67,6 +70,11 @@ class ReceiptIntakeService:
     _MANUAL_FALLBACK_MESSAGE = (
         "No se pudieron extraer alimentos de la factura. "
         "Porfavor carguelos de forma manual. "
+    )
+    # Shown when an admin turned AI off for the platform or the establishment.
+    _AI_DISABLED_MESSAGE = (
+        "La lectura automática de facturas está desactivada. "
+        "Por favor cargue los alimentos de forma manual."
     )
 
     def __init__(
@@ -194,7 +202,7 @@ class ReceiptIntakeService:
         a rejected proposal) never collides with the earlier attempt.
         """
         extension = content_type.split("/", 1)[-1]
-        return f"food-intake-receipts/{establishment_id}/{uuid.uuid4()}.{extension}"
+        return f"{RECEIPT_PHOTO_PREFIX}{establishment_id}/{uuid.uuid4()}.{extension}"
 
     async def propose_from_photo(
         self,
@@ -244,9 +252,11 @@ class ReceiptIntakeService:
         ``None`` otherwise. On a match, ``quantity`` and ``unit`` are
         prefilled from the printed quantity converted to the food's base
         unit, when it can be. Callers must review all lines locally before
-        confirmation. When the extractor finds nothing or the LLM fails, the
-        response falls back to an empty proposal with a hint to enter the
-        intake manually rather than surfacing the failure as an error.
+        confirmation. When the extractor finds nothing, the LLM fails or AI is
+        turned off for the platform or the establishment, the response falls
+        back to an empty proposal with a hint to enter the intake manually
+        rather than surfacing the failure as an error. With AI off the LLM is
+        never called.
 
         Raises:
             UnsupportedImageTypeError: image type not accepted.
@@ -261,6 +271,20 @@ class ReceiptIntakeService:
 
         await self.uow.establishment_repo.get_by_id_or_raise(establishment_id)
         await check_establishment_access(self.uow, actor, establishment_id)
+        try:
+            await check_ai_enabled(self.uow, establishment_id)
+        except AiDisabledError as exc:
+            # Installed apps already handle the manual fallback, not a 403.
+            logger.info(
+                "receipt_intake_ai_disabled",
+                establishment_id=str(establishment_id),
+                scope=exc.extensions["scope"],
+            )
+            return ReceiptProposalResponse(
+                establishment_id=establishment_id,
+                lines=[],
+                message=self._AI_DISABLED_MESSAGE,
+            )
 
         try:
             result = await self.llm_client.complete(
@@ -268,6 +292,7 @@ class ReceiptIntakeService:
                 response_schema=_EXTRACTION_RESPONSE_SCHEMA,
                 image=image,
                 image_content_type=content_type,
+                usage_context=AiUsageContext(AiFeature.RECEIPT, establishment_id),
             )
             extracted = ReceiptExtraction.model_validate(result)
         except (LlmClientError, ValidationError) as exc:
@@ -306,11 +331,9 @@ class ReceiptIntakeService:
     ) -> tuple[FoodIntakeDomain, bool]:
         """Validate the receipt photo, store it, and register the intake.
 
-        Every check that would make registration fail runs *before* the photo
-        is uploaded -- including the idempotency replay check -- so a retry, an
-        unknown establishment, or a denied actor never leaves an orphaned
-        object in R2. Only once all of that passes does the photo get saved
-        and the intake created with the resulting key.
+        The image, the idempotency replay, the establishment, the actor's access
+        and each line's food and conversion are checked first; only then is the
+        photo saved and the intake created with the resulting key.
 
         Raises:
             UnsupportedImageTypeError: image type not accepted.
@@ -322,6 +345,8 @@ class ReceiptIntakeService:
                 access to the establishment.
             ReceiptPhotoStorageError: the storage backend rejected the save.
             FoodNotFoundError: a line references a food that does not exist.
+            UnconvertibleQuantityError: a line's quantity cannot be converted
+                to its food's base unit.
         """
         self._validate_image(content_type, image)
 
@@ -332,7 +357,11 @@ class ReceiptIntakeService:
 
         await self.uow.establishment_repo.get_by_id_or_raise(data.establishment_id)
         await check_establishment_access(self.uow, actor, data.establishment_id)
+        lines = await resolve_lines(self.uow, data.items)
 
+        # Every check that would fail registration runs before the upload, so a
+        # retry, an unknown establishment, a denied actor or a bad line never
+        # leaves an orphaned object in R2.
         photo_key = self._build_photo_key(data.establishment_id, content_type)
         try:
             await self.storage.save(
@@ -341,4 +370,6 @@ class ReceiptIntakeService:
         except ObjectStorageError as exc:
             raise ReceiptPhotoStorageError() from exc
 
-        return await self.food_intake_service.register(data, actor, photo_key=photo_key)
+        return await self.food_intake_service.register(
+            data, actor, photo_key=photo_key, lines=lines
+        )

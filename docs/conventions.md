@@ -86,7 +86,7 @@ Each layer has a single responsibility. Do not cross boundaries:
 | `domain/` | Enums and plain domain types | Import from the layers above it |
 | `core/` | Ports (`core/interfaces/`), FastAPI dependencies, security, rate limiting | Hold business rules |
 | `config/` | Settings and observability configuration | Be used for anything other than configuration |
-| `db/` | Engine, session factory and unit of work | Be imported by route handlers or services: they receive the unit of work through `core/dependencies.py` |
+| `db/` | Engine, session factory, unit of work and DB-backed recorders | Be imported by route handlers or services: they receive the unit of work and the recorders through `core/dependencies.py` |
 
 ---
 

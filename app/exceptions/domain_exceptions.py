@@ -439,6 +439,18 @@ class SubjectNotFoundError(NotFoundError):
         )
 
 
+class MeasurementNotFoundError(NotFoundError):
+    """Raised when an anthropometric measurement cannot be found."""
+
+    error_type = "measurement-not-found"
+
+    def __init__(self, measurement_id: str):
+        super().__init__(
+            "Measurement not found",
+            f"No measurement with id {measurement_id} exists.",
+        )
+
+
 class EmailDeliveryError(BaseError):
     """Raised when an outbound email cannot be delivered to the SMTP server.
 
@@ -676,6 +688,36 @@ class PendingValidationError(ForbiddenError):
         super().__init__(
             "Account pending validation",
             "Wait until administrator approval.",
+        )
+
+
+class UserBlockedError(ForbiddenError):
+    """Raised when a blocked user signs in, makes a protected request or refreshes."""
+
+    error_type = "user-blocked"
+
+    def __init__(self):
+        super().__init__(
+            "User blocked",
+            "Your account has been blocked.",
+        )
+
+
+class AiDisabledError(ForbiddenError):
+    """Raised when an AI feature is used while an admin has turned AI off.
+
+    Args:
+        scope (str): ``global`` when AI is off for the whole platform, or
+            ``establishment`` when it is off only for the establishment.
+    """
+
+    error_type = "ai/disabled"
+
+    def __init__(self, scope: str):
+        super().__init__(
+            "AI disabled",
+            "AI features have been turned off by an administrator.",
+            extensions={"scope": scope},
         )
 
 
@@ -1013,6 +1055,31 @@ class InsufficientStockError(ConflictError):
         )
 
 
+class UnconvertibleQuantityError(UnprocessableEntityError):
+    """Raised when a line's quantity cannot be converted to its food's base unit.
+
+    Carries the line's food, the measure it was entered in and why it did not
+    convert, so a client can point at the line and offer another measure.
+
+    Args:
+        food_id (str): The food of the line that did not convert.
+        measure (str): The measure the quantity was entered in.
+        reason (str): Why it did not convert: missing_density,
+            missing_unit_weight, missing_measure_weight, rounds_to_zero or
+            exceeds_max_quantity.
+    """
+
+    error_type = "unconvertible-quantity"
+
+    def __init__(self, food_id: str, measure: str, reason: str):
+        super().__init__(
+            "Unconvertible quantity",
+            f"The quantity entered in {measure} for food {food_id} cannot be "
+            f"converted to the food's base unit ({reason}).",
+            extensions={"food_id": food_id, "measure": measure, "reason": reason},
+        )
+
+
 class UnsupportedImageTypeError(UnprocessableEntityError):
     """Raised when an uploaded image's content type is not in the allow-list.
 
@@ -1307,6 +1374,33 @@ class AiUnavailableError(BaseError):
     def __init__(self):
         super().__init__(
             "AI unavailable", "AI processing is temporarily unavailable. Try later."
+        )
+
+
+class StorageUnavailableError(BaseError):
+    """Raised when external storage cannot be listed or changed."""
+
+    error_type = "storage/unavailable"
+    status = status.HTTP_503_SERVICE_UNAVAILABLE
+
+    def __init__(self):
+        super().__init__(
+            "Storage unavailable",
+            "File storage is not reachable right now. Try again later.",
+        )
+
+
+class MailDisabledError(ConflictError):
+    """Raised when the mail server is checked while email delivery is disabled by
+    configuration."""
+
+    error_type = "mail/disabled"
+
+    def __init__(self):
+        super().__init__(
+            "Email delivery disabled",
+            "Email delivery is disabled by configuration, so the mail server is "
+            "not contacted.",
         )
 
 

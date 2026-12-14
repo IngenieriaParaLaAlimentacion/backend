@@ -63,6 +63,17 @@ def make_user():
 
 
 @pytest.fixture
+def stub_ai_switches():
+    """Wire the platform and establishment AI switches on a mocked UoW."""
+
+    def _stub(uow, *, platform: bool = True, establishment: bool = True):
+        uow.platform_settings_repo.is_ai_enabled = AsyncMock(return_value=platform)
+        uow.establishment_repo.is_ai_enabled = AsyncMock(return_value=establishment)
+
+    return _stub
+
+
+@pytest.fixture
 def make_uow(make_user):
     def _make(
         existing_user=None,

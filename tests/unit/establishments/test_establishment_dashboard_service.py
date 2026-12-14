@@ -85,6 +85,9 @@ def make_dashboard_uow(establishment, stub_establishment_lookup):
         uow.establishment_dashboard_repo.get_subject_listing = AsyncMock(
             return_value=(subject_rows or [], subject_total)
         )
+        uow.establishment_dashboard_repo.get_assessment_distribution = AsyncMock(
+            return_value=(0, 0, [])
+        )
         return uow
 
     return _make

@@ -28,6 +28,9 @@ from app.repositories.food_catalog.food_category_repository import (
 from app.repositories.food_catalog.food_equivalence_repository import (
     FoodEquivalenceRepository,
 )
+from app.repositories.food_catalog.food_measure_weight_repository import (
+    FoodMeasureWeightRepository,
+)
 from app.repositories.food_catalog.food_nutrient_value_repository import (
     FoodNutrientValueRepository,
 )
@@ -45,6 +48,9 @@ from app.repositories.health_repository import HealthRepository
 from app.repositories.measurements.measurement_alert_repository import (
     MeasurementAlertRepository,
 )
+from app.repositories.measurements.measurement_assessment_repository import (
+    MeasurementAssessmentRepository,
+)
 from app.repositories.measurements.measurement_repository import MeasurementRepository
 from app.repositories.notifications import (
     PushDeliveryJobRepository,
@@ -53,6 +59,10 @@ from app.repositories.notifications import (
 )
 from app.repositories.nutrition_reports.nutrition_report_repository import (
     NutritionReportRepository,
+)
+from app.repositories.platform import (
+    AiUsageRepository,
+    PlatformSettingsRepository,
 )
 from app.repositories.recipes.recipe_repository import RecipeRepository
 from app.repositories.subjects.subject_event_repository import SubjectEventRepository
@@ -89,6 +99,7 @@ class UnitOfWork(IUnitOfWork):
         self.email_verification_repo = EmailVerificationTokenRepository(self.session)
         self.measurement_repo = MeasurementRepository(self.session)
         self.measurement_alert_repo = MeasurementAlertRepository(self.session)
+        self.measurement_assessment_repo = MeasurementAssessmentRepository(self.session)
         self.activity_repo = ActivityRepository(self.session)
         self.survey_repo = SurveyRepository(self.session)
         self.survey_response_repo = SurveyResponseRepository(self.session)
@@ -101,7 +112,10 @@ class UnitOfWork(IUnitOfWork):
         self.nutrient_repo = NutrientRepository(self.session)
         self.food_repo = FoodRepository(self.session)
         self.food_nutrient_value_repo = FoodNutrientValueRepository(self.session)
-        self.food_equivalence_repo = FoodEquivalenceRepository(self.session)
+        self.food_measure_weight_repo = FoodMeasureWeightRepository(self.session)
+        self.food_equivalence_repo = FoodEquivalenceRepository(
+            self.session, self.food_measure_weight_repo
+        )
         self.food_intake_repo = FoodIntakeRepository(self.session)
         self.food_outflow_repo = FoodOutflowRepository(self.session)
         self.food_stock_repo = FoodStockRepository(self.session)
@@ -110,11 +124,19 @@ class UnitOfWork(IUnitOfWork):
         self.stale_cycle_repo = StaleEstablishmentCycleRepository(self.session)
         self.push_delivery_job_repo = PushDeliveryJobRepository(self.session)
         self.health_repo = HealthRepository(self.session)
+        self.platform_settings_repo = PlatformSettingsRepository(self.session)
+        self.ai_usage_repo = AiUsageRepository(self.session)
         return self
 
     async def commit(self) -> None:
         """Persist all pending changes to the database."""
         await self.session.commit()
+
+    async def begin_consistent_read(self) -> None:
+        """Use one PostgreSQL snapshot for every query in the read operation."""
+        await self.session.connection(
+            execution_options={"isolation_level": "REPEATABLE READ"}
+        )
 
     async def rollback(self) -> None:
         """Discard all pending changes since the last commit."""

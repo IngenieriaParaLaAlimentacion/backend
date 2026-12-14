@@ -52,6 +52,11 @@ NUTRITIONAL_STATUS_LABELS: dict[NutritionalStatus, str] = {
     NutritionalStatus.SEVERELY_WASTED: "Emaciación severa",
     NutritionalStatus.UNDERWEIGHT: "Bajo peso",
     NutritionalStatus.SEVERE_UNDERWEIGHT: "Bajo peso severo",
+    NutritionalStatus.OVERWEIGHT_RISK: "Posible riesgo de sobrepeso",
+    NutritionalStatus.SEVERELY_STUNTED: "Baja talla severa",
+    NutritionalStatus.STUNTED: "Baja talla",
+    NutritionalStatus.SEVERELY_LOW_WEIGHT_FOR_AGE: "Bajo peso severo para la edad",
+    NutritionalStatus.LOW_WEIGHT_FOR_AGE: "Bajo peso para la edad",
 }
 
 ALERT_TYPE_LABELS: dict[AlertType, str] = {
@@ -61,6 +66,11 @@ ALERT_TYPE_LABELS: dict[AlertType, str] = {
     AlertType.OBESE: "Obesidad",
     AlertType.SEVERE_UNDERWEIGHT: "Bajo peso severo",
     AlertType.UNDERWEIGHT: "Bajo peso",
+    AlertType.OVERWEIGHT_RISK: "Posible riesgo de sobrepeso",
+    AlertType.SEVERELY_STUNTED: "Baja talla severa",
+    AlertType.STUNTED: "Baja talla",
+    AlertType.SEVERELY_LOW_WEIGHT_FOR_AGE: "Bajo peso severo para la edad",
+    AlertType.LOW_WEIGHT_FOR_AGE: "Bajo peso para la edad",
 }
 
 SURVEY_TARGET_LABELS: dict[SurveyResponseTarget, str] = {

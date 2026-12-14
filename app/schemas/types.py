@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
@@ -62,4 +63,16 @@ Longitude = Annotated[float, Field(ge=-180, le=180)]
 RoundedBmi = Annotated[
     float,
     PlainSerializer(_round_to_2, return_type=float),
+]
+
+
+def _plain_decimal(value: Decimal) -> str:
+    """Render a decimal in positional notation, without trailing zeros."""
+    # str() would print 1000 normalized as "1E+3" and 0.0000001 as "1E-7".
+    return format(value.normalize(), "f")
+
+
+# An exact decimal sent as a plain JSON string such as "0.2" or "1000".
+PlainDecimal = Annotated[
+    Decimal, PlainSerializer(_plain_decimal, return_type=str, when_used="json")
 ]

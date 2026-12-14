@@ -6,8 +6,11 @@ from fastapi import status
 from app.exceptions.domain_exceptions import ERROR_REGISTRY
 
 EXPECTED: dict[str, int] = {
+    "ai/disabled": 403,
     "ai/quota-exhausted": 429,
     "ai/unavailable": 503,
+    "storage/unavailable": 503,
+    "mail/disabled": 409,
     "recipes/no-usable-stock": 409,
     "recipes/not-found": 404,
     "recipes/already-chosen": 409,
@@ -50,6 +53,7 @@ EXPECTED: dict[str, int] = {
     "invalid-survey-response": status.HTTP_400_BAD_REQUEST,
     "invalid-survey-structure": status.HTTP_400_BAD_REQUEST,
     "invalid-user-role": status.HTTP_400_BAD_REQUEST,
+    "measurement-not-found": status.HTTP_404_NOT_FOUND,
     "no-fields-to-update": status.HTTP_400_BAD_REQUEST,
     "not-resource-owner": status.HTTP_403_FORBIDDEN,
     "notification-configuration-invalid": status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -74,8 +78,10 @@ EXPECTED: dict[str, int] = {
     "survey-response-already-exists": status.HTTP_409_CONFLICT,
     "survey-response-not-found": status.HTTP_404_NOT_FOUND,
     "unauthorized": status.HTTP_401_UNAUTHORIZED,
+    "unconvertible-quantity": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "unsupported-image-type": status.HTTP_422_UNPROCESSABLE_CONTENT,
     "user-already-exists": status.HTTP_409_CONFLICT,
+    "user-blocked": status.HTTP_403_FORBIDDEN,
     "user-establishment-not-approved": status.HTTP_409_CONFLICT,
     "user-establishment-not-found": status.HTTP_404_NOT_FOUND,
     "user-establishment-not-withdrawable": status.HTTP_409_CONFLICT,

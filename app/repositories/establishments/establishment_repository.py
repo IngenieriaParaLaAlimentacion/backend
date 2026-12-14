@@ -1,7 +1,7 @@
 from collections.abc import AsyncIterator
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.establishment import (
@@ -73,6 +73,37 @@ class EstablishmentRepository:
         if establishment is None:
             raise EstablishmentNotFoundError(str(id))
         return establishment
+
+    async def is_ai_enabled(self, id: UUID) -> bool:
+        """Return whether AI is enabled for the establishment.
+
+        Raises:
+            EstablishmentNotFoundError: if the establishment does not exist.
+        """
+        result = await self.db.execute(
+            select(Establishment.ai_enabled).where(Establishment.id == id)
+        )
+        enabled = result.scalar_one_or_none()
+        if enabled is None:
+            raise EstablishmentNotFoundError(str(id))
+        return enabled
+
+    async def set_ai_enabled(self, id: UUID, enabled: bool) -> None:
+        """Turn AI on or off for the establishment."""
+        await self.db.execute(
+            update(Establishment)
+            .where(Establishment.id == id)
+            .values(ai_enabled=enabled)
+        )
+
+    async def list_ai_disabled(self) -> list[Establishment]:
+        """Return the establishments with AI turned off, ordered by name."""
+        result = await self.db.execute(
+            select(Establishment)
+            .where(Establishment.ai_enabled.is_(False))
+            .order_by(Establishment.name)
+        )
+        return list(result.scalars().all())
 
     async def find_by_ids(self, ids: list[UUID]) -> list[Establishment]:
         """Return establishments for the given IDs, silently skipping any

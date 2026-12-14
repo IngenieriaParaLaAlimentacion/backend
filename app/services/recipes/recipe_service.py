@@ -9,6 +9,7 @@ import structlog
 from app.config.settings import settings
 from app.core.interfaces.llm_client import ILlmClient
 from app.core.interfaces.unit_of_work import IUnitOfWork
+from app.domain.ai import AiFeature, AiUsageContext
 from app.domain.food_outflow import FoodOutflowCategory
 from app.domain.nutrition import (
     StockedFood,
@@ -46,7 +47,11 @@ from app.schemas.recipes.recipe_schema import (
     RecommendationResponse,
     ReuseInput,
 )
-from app.services.access import check_establishment_access, check_field_work_access
+from app.services.access import (
+    check_ai_enabled,
+    check_establishment_access,
+    check_field_work_access,
+)
 from app.services.food_outflows.food_outflow_service import FoodOutflowService
 from app.services.nutrition.compositions import composition_from_food
 from app.services.nutrition.grams import GramsConverter
@@ -124,6 +129,7 @@ class RecipeService:
     ) -> GenerationSnapshot:
         """Load one plain snapshot, then release the database connection."""
         establishment = await self._access(data.establishment_id, actor)
+        await check_ai_enabled(self.uow, data.establishment_id)
         rows = await self.uow.food_stock_repo.stocked_foods(data.establishment_id)
         converter = await GramsConverter.load(self.uow, [food for food, _ in rows])
         foods = {
@@ -232,7 +238,9 @@ class RecipeService:
         """Prepare one snapshot, generate without DB connections, then save."""
         snapshot = await self._generation_snapshot(data, actor)
         proposals = await RecipeGenerator(
-            self.llm, NutritionService(self.uow)
+            self.llm,
+            NutritionService(self.uow),
+            AiUsageContext(AiFeature.RECIPE, data.establishment_id),
         ).generate(data, snapshot)
         request = RecipeRequestRecord(
             id=uuid4(),

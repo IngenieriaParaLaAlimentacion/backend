@@ -7,7 +7,7 @@ import pytest
 import pytest_asyncio
 from fastapi import status
 
-from tests.integration.helpers import bmi_for
+from tests.integration.helpers import alerts_for, bmi_for
 from tests.integration.urls import DASHBOARD_URL
 
 ESTABLISHMENT_SUBJECTS_URL = "/api/v1/establishments/{establishment_id}/subjects"
@@ -47,9 +47,7 @@ async def scenario(app) -> Scenario:
     from app.models.auth.user_establishment import UserEstablishment
     from app.models.establishments.establishment import Establishment
     from app.models.measurements.measurement import Measurement
-    from app.models.measurements.measurement_alert import MeasurementAlert
     from app.models.subjects.subject import Subject
-    from app.reference_data.anthropometry import evaluate_alerts
 
     def _establishment(name: str, city: str) -> Establishment:
         return Establishment(
@@ -175,20 +173,7 @@ async def scenario(app) -> Scenario:
         await session.flush()
 
         for measurement, bmi, subj, measured_at in pending_alerts:
-            for alert_type, severity, detail in evaluate_alerts(
-                bmi=bmi,
-                sex=subj.sex,
-                birth_date=subj.birth_date,
-                measured_at=measured_at,
-            ):
-                session.add(
-                    MeasurementAlert(
-                        measurement_id=measurement.id,
-                        alert_type=alert_type,
-                        severity=severity,
-                        detail=detail,
-                    )
-                )
+            session.add_all(alerts_for(measurement, subj))
 
         await session.commit()
 
@@ -577,7 +562,10 @@ class TestSubjectListing:
             "bmi",
             "alerts",
             "observation",
+            "stature_method",
+            "assessments",
         } == item["latest_measurement"].keys()
+        assert item["latest_measurement"]["assessments"] is None
 
     async def test_latest_measurement_supersedes_older_ones(self, body):
         bruno = next(i for i in body["items"] if i["last_name"] == "Normal")

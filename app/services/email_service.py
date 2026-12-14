@@ -9,6 +9,8 @@ from jinja2 import Environment, FileSystemLoader, StrictUndefined, select_autoes
 
 from app.config.log_masking import mask_email
 from app.config.settings import settings
+from app.core.interfaces.email_delivery_recorder import IEmailDeliveryRecorder
+from app.domain.mail import EmailErrorType
 from app.domain.user import BACKOFFICE_ROLES, UserRole
 from app.exceptions.domain_exceptions import EmailDeliveryError
 from app.utils.dates import ARGENTINA_TZ
@@ -73,6 +75,46 @@ def build_invite_deeplink(token: str, user_role: UserRole) -> str:
     return _build_deeplink(settings.invite_deeplink_url(user_role), token)
 
 
+_SMTP_ERRORS = (aiosmtplib.SMTPException, TimeoutError, OSError)
+
+_REJECTED_ERRORS = (
+    aiosmtplib.SMTPSenderRefused,
+    aiosmtplib.SMTPRecipientRefused,
+    aiosmtplib.SMTPRecipientsRefused,
+    aiosmtplib.SMTPDataError,
+)
+
+
+def _classify_smtp_error(exc: BaseException) -> EmailErrorType:
+    """Map an error raised while talking to the mail server to its kind."""
+    if isinstance(exc, aiosmtplib.SMTPAuthenticationError):
+        return EmailErrorType.AUTHENTICATION
+    # Before OSError: TimeoutError and the aiosmtplib timeouts subclass it.
+    if isinstance(exc, TimeoutError):
+        return EmailErrorType.TIMEOUT
+    if isinstance(exc, _REJECTED_ERRORS):
+        return EmailErrorType.REJECTED
+    if isinstance(exc, OSError):
+        return EmailErrorType.CONNECTION
+    return EmailErrorType.OTHER
+
+
+class _NoDeliveryRecorder(IEmailDeliveryRecorder):
+    """Recorder used until one is configured: keeps nothing."""
+
+    async def record(self, error_type: EmailErrorType | None) -> None:
+        return None
+
+
+_delivery_recorder: IEmailDeliveryRecorder = _NoDeliveryRecorder()
+
+
+def configure_delivery_recorder(recorder: IEmailDeliveryRecorder) -> None:
+    """Set where the outcome of every delivery is recorded."""
+    global _delivery_recorder
+    _delivery_recorder = recorder
+
+
 async def _send_email(
     to_email: str,
     subject: str,
@@ -113,10 +155,44 @@ async def _send_email(
             password=settings.smtp_password or None,
             timeout=10,
         )
-    except (aiosmtplib.SMTPException, TimeoutError, OSError) as exc:
+    except _SMTP_ERRORS as exc:
         logger.exception("%s email delivery failed", log_label)
+        await _delivery_recorder.record(_classify_smtp_error(exc))
         if raise_on_failure:
             raise EmailDeliveryError() from exc
+    else:
+        await _delivery_recorder.record(None)
+
+
+async def check_smtp_connection() -> EmailErrorType | None:
+    """Connect and log in to the mail server without sending anything.
+
+    The connection uses the same settings as a delivery, and ``connect`` logs in
+    when a username is configured.
+
+    Returns:
+        None when the server answered and accepted the login, otherwise the
+        kind of failure.
+    """
+    smtp = aiosmtplib.SMTP(
+        hostname=settings.smtp_host,
+        port=settings.smtp_port,
+        start_tls=settings.smtp_use_tls,
+        username=settings.smtp_username or None,
+        password=settings.smtp_password or None,
+        timeout=10,
+    )
+    try:
+        await smtp.connect()
+    except _SMTP_ERRORS as exc:
+        return _classify_smtp_error(exc)
+    finally:
+        if smtp.is_connected:
+            try:
+                await smtp.quit()
+            except _SMTP_ERRORS:
+                smtp.close()
+    return None
 
 
 def _format_expiry(expires_at: datetime) -> str:

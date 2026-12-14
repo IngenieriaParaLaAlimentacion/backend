@@ -1,15 +1,15 @@
 import uuid
 
+import pytest
+import pytest_asyncio
 from fastapi import status
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db.database as db_module
-from app.domain.user import UserRole
+from app.domain.user import UserRole, UserStatus
 from app.models.auth.user import User
 from app.models.auth.user_establishment import UserEstablishment
-from tests.integration.urls import LOGIN_URL, LOGOUT_URL, REGISTER_URL
-
-REFRESH_URL = "/api/v1/auth/refresh"
+from tests.integration.urls import LOGIN_URL, LOGOUT_URL, REFRESH_URL, REGISTER_URL
 
 
 class TestRegisterFieldWorker:
@@ -260,6 +260,43 @@ class TestLoginPendingValidation:
         assert "refresh_token" not in response.json()
 
 
+class TestLoginBlocked:
+    @pytest_asyncio.fixture
+    async def blocked_user(self, db_active_user):
+        async with db_module.AsyncSessionLocal() as session:
+            await session.execute(
+                update(User)
+                .where(User.id == db_active_user.id)
+                .values(status=UserStatus.BLOCKED)
+            )
+            await session.commit()
+        return db_active_user
+
+    def _payload(self, password: str) -> dict:
+        return {
+            "email": "ana@test.com",
+            "password": password,
+            "device_id": str(uuid.uuid4()),
+        }
+
+    async def test_blocked_user_returns_403_user_blocked(self, client, blocked_user):
+        response = await client.post(LOGIN_URL, json=self._payload("correct_password"))
+
+        assert response.status_code == status.HTTP_403_FORBIDDEN
+        body = response.json()
+        assert body["type"] == "/errors/user-blocked"
+        assert "access_token" not in body
+        assert "refresh_token" not in body
+
+    async def test_wrong_password_is_not_revealed_as_blocked(
+        self, client, blocked_user
+    ):
+        response = await client.post(LOGIN_URL, json=self._payload("wrong_password"))
+
+        assert response.status_code == status.HTTP_401_UNAUTHORIZED
+        assert response.json()["type"] == "/errors/invalid-credentials"
+
+
 class TestLogout:
     def _payload(self, refresh_token: str, device_id: str) -> dict:
         return {"refresh_token": refresh_token, "device_id": device_id}
@@ -307,12 +344,16 @@ class TestRefreshSuccess:
     def _payload(self, refresh_token: str, device_id: str) -> dict:
         return {"refresh_token": refresh_token, "device_id": device_id}
 
-    async def test_valid_refresh_returns_200(self, client, db_logged_in_user):
+    @pytest.mark.parametrize("options", [{}, {"report_user_blocked": True}])
+    async def test_valid_refresh_returns_tokens(
+        self, client, db_logged_in_user, options
+    ):
         _, refresh_token, device_id = db_logged_in_user
         response = await client.post(
-            REFRESH_URL, json=self._payload(refresh_token, device_id)
+            REFRESH_URL, json={**self._payload(refresh_token, device_id), **options}
         )
         assert response.status_code == status.HTTP_200_OK
+        assert set(response.json()) == {"access_token", "refresh_token", "token_type"}
 
     async def test_response_contains_access_token(self, client, db_logged_in_user):
         _, refresh_token, device_id = db_logged_in_user

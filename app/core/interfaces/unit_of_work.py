@@ -28,6 +28,9 @@ from app.repositories.food_catalog.food_category_repository import (
 from app.repositories.food_catalog.food_equivalence_repository import (
     FoodEquivalenceRepository,
 )
+from app.repositories.food_catalog.food_measure_weight_repository import (
+    FoodMeasureWeightRepository,
+)
 from app.repositories.food_catalog.food_nutrient_value_repository import (
     FoodNutrientValueRepository,
 )
@@ -45,6 +48,9 @@ from app.repositories.health_repository import HealthRepository
 from app.repositories.measurements.measurement_alert_repository import (
     MeasurementAlertRepository,
 )
+from app.repositories.measurements.measurement_assessment_repository import (
+    MeasurementAssessmentRepository,
+)
 from app.repositories.measurements.measurement_repository import MeasurementRepository
 from app.repositories.notifications import (
     PushDeliveryJobRepository,
@@ -53,6 +59,10 @@ from app.repositories.notifications import (
 )
 from app.repositories.nutrition_reports.nutrition_report_repository import (
     NutritionReportRepository,
+)
+from app.repositories.platform import (
+    AiUsageRepository,
+    PlatformSettingsRepository,
 )
 from app.repositories.recipes.recipe_repository import RecipeRepository
 from app.repositories.subjects.subject_event_repository import SubjectEventRepository
@@ -79,6 +89,7 @@ class IUnitOfWork(ABC):
     email_verification_repo: EmailVerificationTokenRepository
     measurement_repo: MeasurementRepository
     measurement_alert_repo: MeasurementAlertRepository
+    measurement_assessment_repo: MeasurementAssessmentRepository
     survey_repo: SurveyRepository
     survey_response_repo: SurveyResponseRepository
     survey_response_edit_repo: SurveyResponseEditRepository
@@ -89,6 +100,7 @@ class IUnitOfWork(ABC):
     food_repo: FoodRepository
     food_nutrient_value_repo: FoodNutrientValueRepository
     food_equivalence_repo: FoodEquivalenceRepository
+    food_measure_weight_repo: FoodMeasureWeightRepository
     food_intake_repo: FoodIntakeRepository
     food_outflow_repo: FoodOutflowRepository
     food_stock_repo: FoodStockRepository
@@ -97,9 +109,15 @@ class IUnitOfWork(ABC):
     stale_cycle_repo: StaleEstablishmentCycleRepository
     push_delivery_job_repo: PushDeliveryJobRepository
     health_repo: HealthRepository
+    platform_settings_repo: PlatformSettingsRepository
+    ai_usage_repo: AiUsageRepository
 
     @abstractmethod
     async def commit(self) -> None: ...
+
+    @abstractmethod
+    async def begin_consistent_read(self) -> None:
+        """Start a consistent snapshot before the first repository query."""
 
     @abstractmethod
     async def rollback(self) -> None: ...

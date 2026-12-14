@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import Query, status
 
 from app.domain.activity import ActivityListingParams, ActivityType
+from app.domain.ai import AiFeature
 from app.domain.establishment import (
     EstablishmentCreationRequestListingParams,
     EstablishmentCreationRequestSortOrder,
@@ -31,10 +32,12 @@ from app.domain.food_stock import (
     FoodStockSortOrder,
 )
 from app.domain.measurement import MeasurementListingParams, MeasurementSortOrder
+from app.domain.measurement_assessment import Indicator
 from app.domain.nutrition_report import (
     NutritionReportListingParams,
     NutritionReportSortOrder,
 )
+from app.domain.storage import PhotoCleanupFilter
 from app.domain.subject import Sex, SubjectListingParams, SubjectSortOrder
 from app.domain.survey import (
     NAME_MAX,
@@ -137,6 +140,8 @@ class MeasurementListingQuery(LocationQuery):
     min_age: Annotated[int | None, Query(ge=0, le=150)] = None
     max_age: Annotated[int | None, Query(ge=0, le=150)] = None
     sort_order: MeasurementSortOrder = MeasurementSortOrder.DATE_DESC
+    indicator: Annotated[Indicator | None, Query()] = None
+    classification: Annotated[str | None, Query(min_length=1, max_length=64)] = None
 
     def validate(self) -> None:
         """Raise InvalidAgeRangeError if the age bounds are inverted, or
@@ -163,6 +168,8 @@ class MeasurementListingQuery(LocationQuery):
             min_age=self.min_age,
             max_age=self.max_age,
             sort_order=self.sort_order,
+            indicator=self.indicator,
+            classification=self.classification,
         )
 
 
@@ -179,10 +186,15 @@ class EstablishmentSubjectsQuery:
         EstablishmentSubjectSortOrder.MEASURED_AT_DESC
     )
 
+    indicator: Annotated[Indicator | None, Query()] = None
+    classification: Annotated[str | None, Query(min_length=1, max_length=64)] = None
+
     def to_domain(self) -> EstablishmentSubjectListingParams:
         return EstablishmentSubjectListingParams(
             search=self.search,
             sort_order=self.sort_order,
+            indicator=self.indicator,
+            classification=self.classification,
         )
 
 
@@ -398,6 +410,8 @@ class SubjectListingQuery:
     is_indigenous: Annotated[bool | None, Query()] = None
     sex: Annotated[Sex | None, Query()] = None
     sort_order: SubjectSortOrder = SubjectSortOrder.CREATED_AT_DESC
+    indicator: Annotated[Indicator | None, Query()] = None
+    classification: Annotated[str | None, Query(min_length=1, max_length=64)] = None
 
     def validate(self) -> None:
         """Raise InvalidDateRangeError if the date bounds are inverted."""
@@ -413,6 +427,8 @@ class SubjectListingQuery:
             is_indigenous=self.is_indigenous,
             sex=self.sex,
             sort_order=self.sort_order,
+            indicator=self.indicator,
+            classification=self.classification,
         )
 
 
@@ -441,4 +457,45 @@ class EstablishmentCreationRequestListingQuery(LocationQuery):
             province=self.province,
             status=self.status,
             sort_order=self.sort_order,
+        )
+
+
+@dataclass
+class AiUsageQuery:
+    date_from: Annotated[
+        date | None,
+        Query(
+            description="First day of the period, inclusive. Defaults to the first "
+            "day of the current month (Argentina time)."
+        ),
+    ] = None
+    date_to: Annotated[
+        date | None,
+        Query(
+            description="Last day of the period, inclusive. Defaults to today "
+            "(Argentina time)."
+        ),
+    ] = None
+    establishment_id: Annotated[
+        UUID | None, Query(description="Only the calls made for this establishment.")
+    ] = None
+    feature: Annotated[
+        AiFeature | None, Query(description="Only the calls made by this feature.")
+    ] = None
+
+
+@dataclass
+class PhotoCleanupQuery:
+    uploaded_before: Annotated[
+        date | None,
+        Query(description="Only photos uploaded before this day (Argentina time)."),
+    ] = None
+    establishment_id: Annotated[
+        UUID | None, Query(description="Only photos of this establishment.")
+    ] = None
+
+    def to_domain(self) -> PhotoCleanupFilter:
+        return PhotoCleanupFilter(
+            uploaded_before=self.uploaded_before,
+            establishment_id=self.establishment_id,
         )

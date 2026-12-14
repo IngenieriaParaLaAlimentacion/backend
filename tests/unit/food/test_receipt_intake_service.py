@@ -3,18 +3,20 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import ANY, AsyncMock, MagicMock
 
 import pytest
 
 from app.config.settings import settings
-from app.domain.food_catalog import MeasurementUnit
+from app.domain.ai import AiFeature, AiUsageContext
+from app.domain.food_catalog import EntryMeasure, MeasurementUnit
 from app.domain.food_intake import FoodIntakeOriginType
 from app.domain.unit_conversion import ConversionFactors
 from app.domain.user import UserActor, UserRole
 from app.exceptions.domain_exceptions import (
     EstablishmentAccessDeniedError,
     EstablishmentNotFoundError,
+    FoodNotFoundError,
     ImageContentMismatchError,
     ImageTooLargeError,
     LlmClientError,
@@ -22,6 +24,7 @@ from app.exceptions.domain_exceptions import (
     LlmUnavailableError,
     ObjectStorageError,
     ReceiptPhotoStorageError,
+    UnconvertibleQuantityError,
     UnsupportedImageTypeError,
 )
 from app.schemas.food_intakes.food_intake_schema import (
@@ -29,6 +32,7 @@ from app.schemas.food_intakes.food_intake_schema import (
     FoodLineRequest,
 )
 from app.services.food_intakes.receipt_intake_service import ReceiptIntakeService
+from tests.unit.food.helpers import factors_for_every_food
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 
@@ -46,9 +50,12 @@ def _intake_request(**overrides) -> FoodIntakeRequest:
     return FoodIntakeRequest(**fields)
 
 
-def _factors_for_every_food(factors: ConversionFactors) -> AsyncMock:
-    """A factors lookup that, like the repository, answers for every food asked."""
-    return AsyncMock(side_effect=lambda food_ids: dict.fromkeys(food_ids, factors))
+def _kilogram_foods(food_ids) -> list[SimpleNamespace]:
+    """Catalog foods stocked in kilograms, one for every id asked."""
+    return [
+        SimpleNamespace(id=food_id, base_unit=MeasurementUnit.KILOGRAMOS)
+        for food_id in food_ids
+    ]
 
 
 @pytest.fixture
@@ -62,14 +69,16 @@ def field_worker_actor() -> UserActor:
 
 
 @pytest.fixture
-def uow(stub_establishment_lookup):
-    """A mocked UoW whose establishment exists and whose relations are approved
-    unless a test overrides them."""
+def uow(stub_establishment_lookup, stub_ai_switches):
+    """A mocked UoW whose establishment exists, with AI on, and whose relations
+    are approved unless a test overrides them."""
     _uow = AsyncMock()
     stub_establishment_lookup(_uow, establishment=object())
+    stub_ai_switches(_uow)
     _uow.user_establishment_repo.get_relation = AsyncMock(return_value=None)
     _uow.food_repo.find_best_match = AsyncMock(return_value=None)
-    _uow.food_equivalence_repo.get_factors_by_food_ids = _factors_for_every_food(
+    _uow.food_repo.get_by_ids = AsyncMock(side_effect=_kilogram_foods)
+    _uow.food_equivalence_repo.get_factors_by_food_ids = factors_for_every_food(
         ConversionFactors()
     )
     return _uow
@@ -374,6 +383,30 @@ class TestEstablishmentChecks:
                 actor=field_worker_actor,
             )
 
+    async def test_ai_turned_off_falls_back_to_manual_without_calling_the_llm(
+        self,
+        uow,
+        storage,
+        food_intake_service,
+        llm_client,
+        admin_actor,
+        stub_ai_switches,
+    ):
+        stub_ai_switches(uow, establishment=False)
+        establishment_id = uuid.uuid4()
+
+        service = ReceiptIntakeService(uow, storage, food_intake_service, llm_client)
+        result = await service.propose_from_photo(
+            establishment_id=establishment_id,
+            content_type="image/png",
+            image=PNG_BYTES,
+            actor=admin_actor,
+        )
+
+        assert (result.establishment_id, result.lines) == (establishment_id, [])
+        assert result.message
+        llm_client.complete.assert_not_awaited()
+
 
 class TestExtraction:
     """propose_from_photo's LLM-backed extraction step."""
@@ -404,6 +437,9 @@ class TestExtraction:
         assert all(line.food is None for line in proposal.lines)
         assert proposal.message is None
         storage.save.assert_not_called()  # nothing is stored until confirmation
+        assert llm_client.complete.await_args.kwargs["usage_context"] == (
+            AiUsageContext(AiFeature.RECEIPT, establishment_id)
+        )
 
     async def test_extracted_quantity_and_unit_text_are_returned_when_present(
         self, uow, storage, food_intake_service, llm_client, admin_actor
@@ -562,7 +598,7 @@ class TestExtraction:
                 id=uuid.uuid4(), name="Arroz", base_unit=base_unit
             )
         )
-        uow.food_equivalence_repo.get_factors_by_food_ids = _factors_for_every_food(
+        uow.food_equivalence_repo.get_factors_by_food_ids = factors_for_every_food(
             factors
         )
         llm_client.complete = AsyncMock(
@@ -655,6 +691,32 @@ class TestConfirmFromPhoto:
     """Every check that would make registration fail must run before the
     photo is uploaded, so a rejected confirm never leaves an orphan in R2."""
 
+    async def test_photo_is_saved_and_registered_with_ai_turned_off(
+        self,
+        uow,
+        storage,
+        food_intake_service,
+        llm_client,
+        admin_actor,
+        stub_ai_switches,
+    ):
+        """Confirming a photo intake needs no AI, so it works with AI off."""
+        stub_ai_switches(uow, platform=False, establishment=False)
+        uow.food_intake_repo.get_by_id = AsyncMock(return_value=None)
+        registered = object()
+        food_intake_service.register = AsyncMock(return_value=(registered, True))
+
+        service = ReceiptIntakeService(uow, storage, food_intake_service, llm_client)
+        result = await service.confirm_from_photo(
+            data=_intake_request(),
+            content_type="image/png",
+            image=PNG_BYTES,
+            actor=admin_actor,
+        )
+
+        assert result == (registered, True)
+        storage.save.assert_awaited_once()
+
     async def test_happy_path_saves_photo_then_registers(
         self, uow, storage, food_intake_service, llm_client, admin_actor
     ):
@@ -676,8 +738,54 @@ class TestConfirmFromPhoto:
         saved_key = storage.save.await_args.kwargs["key"]
         assert saved_key.startswith(f"food-intake-receipts/{data.establishment_id}/")
         food_intake_service.register.assert_awaited_once_with(
-            data, admin_actor, photo_key=saved_key
+            data, admin_actor, photo_key=saved_key, lines=ANY
         )
+        # The resolved lines are handed over, so register does not resolve again.
+        (line,) = food_intake_service.register.await_args.kwargs["lines"]
+        assert line.food.id == data.items[0].food_id
+
+    @pytest.mark.parametrize(
+        ("measure", "found", "error"),
+        [
+            # the line's food is not in the catalog
+            (None, False, FoodNotFoundError),
+            # pieces of a food with no unit weight
+            (EntryMeasure.UNIDADES, True, UnconvertibleQuantityError),
+        ],
+    )
+    async def test_a_line_that_cannot_be_registered_is_rejected_before_upload(
+        self,
+        uow,
+        storage,
+        food_intake_service,
+        llm_client,
+        admin_actor,
+        measure,
+        found,
+        error,
+    ):
+        uow.food_intake_repo.get_by_id = AsyncMock(return_value=None)
+        if not found:
+            uow.food_repo.get_by_ids = AsyncMock(return_value=[])
+        data = _intake_request(
+            items=[
+                FoodLineRequest(
+                    food_id=uuid.uuid4(), quantity=Decimal("3"), measure=measure
+                )
+            ]
+        )
+
+        service = ReceiptIntakeService(uow, storage, food_intake_service, llm_client)
+        with pytest.raises(error):
+            await service.confirm_from_photo(
+                data=data,
+                content_type="image/png",
+                image=PNG_BYTES,
+                actor=admin_actor,
+            )
+
+        storage.save.assert_not_called()
+        food_intake_service.register.assert_not_called()
 
     async def test_replay_of_an_existing_id_never_touches_storage(
         self, uow, storage, food_intake_service, llm_client, admin_actor

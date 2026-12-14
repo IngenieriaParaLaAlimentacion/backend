@@ -1,15 +1,12 @@
-from uuid import UUID
-
 from app.core.interfaces.unit_of_work import IUnitOfWork
 from app.domain.food_intake import FoodIntakeDomain
 from app.domain.user import UserActor
-from app.exceptions.domain_exceptions import FoodNotFoundError, UniqueConstraintError
-from app.models.food_catalog.food import Food
+from app.exceptions.domain_exceptions import UniqueConstraintError
 from app.models.food_intakes.food_intake import FoodIntake
 from app.models.food_intakes.food_intake_item import FoodIntakeItem
 from app.schemas.food_intakes.food_intake_schema import FoodIntakeRequest
 from app.services.access import check_establishment_access
-from app.services.food_lines import aggregate_quantities
+from app.services.food_lines import ResolvedLine, aggregate_quantities, resolve_lines
 
 
 class FoodIntakeService:
@@ -18,26 +15,13 @@ class FoodIntakeService:
     def __init__(self, uow: IUnitOfWork) -> None:
         self.uow = uow
 
-    async def _resolve_foods(self, food_ids: list[UUID]) -> dict[UUID, Food]:
-        """Return the referenced catalog foods, keyed by id.
-
-        Resolved up front rather than left to the foreign key: a bad reference
-        must answer 404 naming the food, not surface as an integrity error. The
-        rows are kept and attached to the lines, so building the response does
-        not have to read them back.
-        """
-        rows = await self.uow.food_repo.get_by_ids(food_ids)
-        found = {food.id: food for food in rows}
-        for food_id in food_ids:
-            if food_id not in found:
-                raise FoodNotFoundError(str(food_id))
-        return found
-
     async def register(
         self,
         data: FoodIntakeRequest,
         actor: UserActor,
         photo_key: str | None = None,
+        *,
+        lines: list[ResolvedLine] | None = None,
     ) -> tuple[FoodIntakeDomain, bool]:
         """Idempotently register an intake and add it to the establishment's stock.
 
@@ -51,10 +35,17 @@ class FoodIntakeService:
         A replay returns before touching the balance — applying a re-sent intake
         twice would inflate the stock with no trace of why.
 
+        A line sent with a ``measure`` is stored with what was entered and with
+        its quantity converted to the food's base unit; the stock moves by the
+        converted quantities. ``lines`` are ``data.items`` already resolved by
+        ``resolve_lines``; when given they are used as they are.
+
         Raises:
             EstablishmentNotFoundError: establishment_id does not exist.
             EstablishmentAccessDeniedError: field worker lacks approved access.
             FoodNotFoundError: a line references a food that does not exist.
+            UnconvertibleQuantityError: a line's quantity cannot be converted
+                to its food's base unit.
         """
         if data.id is not None:
             existing = await self.uow.food_intake_repo.get_by_id(data.id)
@@ -63,7 +54,8 @@ class FoodIntakeService:
 
         await self.uow.establishment_repo.get_by_id_or_raise(data.establishment_id)
         await check_establishment_access(self.uow, actor, data.establishment_id)
-        foods = await self._resolve_foods([item.food_id for item in data.items])
+        if lines is None:
+            lines = await resolve_lines(self.uow, data.items)
 
         intake = FoodIntake(
             id=data.id,
@@ -77,8 +69,13 @@ class FoodIntakeService:
             photo_key=photo_key,
         )
         intake.items = [
-            FoodIntakeItem(food=foods[item.food_id], quantity=item.quantity)
-            for item in data.items
+            FoodIntakeItem(
+                food=line.food,
+                quantity=line.quantity,
+                entered_quantity=line.entered_quantity,
+                entered_measure=line.entered_measure,
+            )
+            for line in lines
         ]
 
         try:
@@ -93,7 +90,7 @@ class FoodIntakeService:
 
         await self.uow.food_stock_repo.increase_batch(
             establishment_id=data.establishment_id,
-            quantities=aggregate_quantities(data.items),
+            quantities=aggregate_quantities(lines),
         )
 
         await self.uow.commit()

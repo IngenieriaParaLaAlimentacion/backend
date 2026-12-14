@@ -27,7 +27,8 @@ Authorization has two levels:
 - Payload contains: `user_id`, `role`.
 - Short-lived: 15 minutes (`ACCESS_TOKEN_EXPIRE_MINUTES`).
 - Sent by the client in the `Authorization: Bearer <token>` header.
-- Stateless — not stored in the DB. Validation is signature-only.
+- Not stored in the DB. Every request verifies the signature and then reads the user's status
+  from the DB, so a blocked user is rejected at once (see [Blocking users](#blocking-users)).
 
 ### Refresh token
 
@@ -39,9 +40,15 @@ Authorization has two levels:
 
 ### Token refresh flow
 
-1. Client sends the refresh token.
-2. Backend hashes it and looks it up in `user_tokens` (by `token_hash + device_id + revoked = false`).
-3. If valid and not expired, issues a new access token.
+1. The client sends the refresh token and device ID. It may include
+   `report_user_blocked: true` to receive the account-block response.
+2. The backend matches the hash and device ID, locks the user row, then rechecks the
+   credential. Login, refresh, block and unblock share the user row lock.
+3. If the credential is active and unexpired and the account can refresh, the backend
+   rotates the refresh token and issues a new access token. For an opted-in request
+   with an unexpired credential revoked by the current block, it returns
+   `403 /errors/user-blocked`. Other rejected refresh attempts return
+   `401 /errors/auth/invalid-refresh-token`.
 
 ---
 
@@ -112,7 +119,7 @@ named `data`. Declare `**RATE_LIMITED_RESPONSES` (from `app/api/v1/params.py`) i
 
 | Role | Description                                                                |
 |---|----------------------------------------------------------------------------|
-| `superadmin` | Same as `admin`, and can also change the role of admins. Never assignable through the API. |
+| `superadmin` | Same as `admin`, and can also change the role of admins and turn AI off for the whole platform. Never assignable through the API. |
 | `admin` | Full access to all data and all establishments. Can manage users.          |
 | `analyst` | Can view data across all establishments, including dashboards and reports. |
 | `field_worker` | Can only load and view data for their assigned establishments.             |
@@ -124,7 +131,7 @@ only changes for a session through a new login.
 ### Changing a user's role
 
 `PATCH /api/v1/admin/users/{user_id}/role` (contract in the Swagger UI, `/docs`). The rule lives in
-`AdminService` (`_ROLE_CHANGE_SOURCES`):
+`AdminService` (`_MANAGEABLE_ROLES`):
 
 | Actor | May change users with role | To |
 |---|---|---|
@@ -138,6 +145,124 @@ only changes for a session through a new login.
   (≤ 15 min); this window is accepted.
 - The user gets an email with the old and the new role.
 - Requesting the role the user already has is a no-op: `200`, no email, sessions kept.
+
+### Blocking users
+
+A block cuts a user off from the whole platform and is reversible: the user keeps their data and
+their establishment memberships. It is unrelated to removing a user from an establishment.
+Decision and alternatives: [ADR-0029](adr/0029-blocked-user-cutoff.md).
+
+The rule lives in `AdminService` and uses the same role table as the role change
+(`_MANAGEABLE_ROLES`):
+
+| Actor | May block and unblock users with role |
+|---|---|
+| `admin` | `field_worker`, `analyst` |
+| `superadmin` | `field_worker`, `analyst`, `admin` |
+
+- Nobody may block a `superadmin` or themselves.
+- Only `active` users can be blocked, and unblocking always returns them to `active`.
+- Blocking an already blocked user, or unblocking one who is not blocked, changes nothing and
+  returns `200`.
+- Blocking revokes all of the user's refresh tokens in the same transaction and
+  marks the ones that were still unexpired and unrevoked. Unblocking clears these
+  markers and leaves the tokens revoked.
+- No email or push is sent about the block. While blocked, the user receives no push
+  notifications.
+
+#### Effects
+
+- **Login** is rejected with `403`, error type `user-blocked`, only after the password is
+  verified, so a wrong password still gets `invalid-credentials`.
+- **Open sessions** with a valid access token receive the same `403 user-blocked`
+  when `_get_authenticated_actor` sees the committed block through
+  `check_user_not_blocked` (`app/services/access.py`). Requests already authorized can
+  finish. This also applies to endpoints that accept an optional token.
+- **Refresh** can report the block after access token expiry if the client proves
+  possession of an unexpired, device-bound credential revoked by the current block.
+  Clients that omit the opt-in continue to receive generic `401` on refresh failure.
+- A user with no row in `users` is not rejected by this check.
+
+The backend assumes a single instance; see the ADR for what changes if that stops being true.
+
+### Platform administration
+
+Admins can turn the AI features (receipt photo proposal, recipe proposals and the
+monthly nutrition report summary) off without a redeploy. The switches live in the
+database, so a change applies to the next request.
+
+| Switch | Endpoint | Who |
+|---|---|---|
+| Whole platform (`platform_settings.ai_enabled`) | `PUT /api/v1/admin/ai` | `superadmin` |
+| One establishment (`establishments.ai_enabled`) | `PUT /api/v1/admin/establishments/{id}/ai` | `admin`, `superadmin` |
+
+`GET /api/v1/admin/ai` returns both, for `admin` and `superadmin`. AI runs only when both
+switches are on. Services that call the LLM check them through `check_ai_enabled`
+(`app/services/access.py`), after the establishment access check, and with AI off never
+call OpenRouter:
+
+- Receipt photo proposals answer `200` with no lines and a message to enter the intake by
+  hand, as when the LLM fails.
+- Nutrition reports are still calculated and saved, with `summary_status` `unavailable`.
+  The summary is written on the next request once AI is back on. Saved reports, their
+  PDFs and months without intakes work as usual.
+- Recipe proposals answer `403`, error type `ai/disabled`, with `scope` set to `global`
+  or `establishment`.
+
+Manual intakes, and confirming an intake with its photo, do not use AI and are unaffected.
+
+Admins and superadmins can also follow what the AI costs:
+
+- `GET /api/v1/admin/ai/usage`: calls, tokens and cost (USD, as OpenRouter reports it)
+  over a period, which defaults to the current month, in total and broken down by
+  feature and by establishment. It can be filtered by establishment and feature. Every
+  completed OpenRouter response that reports usage is recorded in `ai_usage_records`,
+  apart from the request's own transaction, including answers that could not be used.
+  Attempts that failed and were retried, and responses cut by the completion deadline,
+  are not recorded, so the key's spending can be higher. Who made the call is not
+  recorded.
+- `GET /api/v1/admin/ai/key`: what the OpenRouter key has spent, asked of OpenRouter on
+  each request. Nothing is stored. It answers `503 ai/unavailable` when
+  the key is not configured or OpenRouter does not answer.
+
+Admins and superadmins can also manage the receipt photos in the R2 bucket. The bucket is
+the source of truth: sizes and upload dates come from listing it, so photos whose intake
+was never saved are counted and cleaned too.
+
+- `GET /api/v1/admin/storage`: photos and bytes, in total and per establishment, against
+  `STORAGE_LIMIT_BYTES` (10 GB by default).
+- `GET /api/v1/admin/storage/cleanup-preview`: what a cleanup with the same filter
+  (`uploaded_before`, `establishment_id`) would delete. Nothing is deleted.
+- `POST /api/v1/admin/storage/cleanup`: deletes the photos the filter covers and keeps
+  their intakes with `photo_key = null`. Deleting every photo takes `{"all": true}`; a
+  body with neither a filter nor `all`, with both, or with an unknown field answers
+  `422` and deletes nothing. Photos
+  uploaded in the last 15 minutes are never deleted (nor counted by the preview): their
+  intake may still be being saved. Photos are detached from their intakes and committed
+  before they are deleted, so a failed delete leaves files that the next cleanup removes,
+  never intakes pointing at a missing file.
+
+All three answer `503 storage/unavailable` when the bucket cannot be reached.
+
+Admins and superadmins can also follow email delivery:
+
+- `GET /api/v1/admin/mail`: never contacts the mail server.
+  - `enabled`: whether `SMTP_ENABLED` is on. When it is off, nothing is sent.
+  - `last_delivery`: when an email was last sent and when one last failed, with its
+    `error_type`. Every delivery through `_send_email` (`app/services/email_service.py`)
+    updates `platform_settings` through `EmailDeliveryRecorder` (`app/db/recorders.py`),
+    in a transaction of its own bounded to 5 seconds, so a failure is kept even when the
+    request rolls back, and a busy connection pool delays the request only briefly.
+    Neither the number of emails nor their recipients are stored.
+- `POST /api/v1/admin/mail/check`: connects and logs in to the mail server with the
+  delivery settings, without sending anything, and reports `reachable`, `checked_at` and
+  `error_type`. A server that does not answer is reported in the body, not as an error,
+  and the check can take up to 10 seconds. With `SMTP_ENABLED` off it answers
+  `409 mail/disabled` without contacting the server. It runs only on demand, so loading
+  the admin panel never logs in to the mail provider.
+
+`error_type` is one of `authentication`, `timeout`, `rejected` (sender, recipient or
+message refused), `connection` and `other`.
 
 ---
 

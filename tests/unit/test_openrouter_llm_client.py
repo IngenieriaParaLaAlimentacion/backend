@@ -2,9 +2,12 @@
 
 import asyncio
 import base64
+import contextlib
 import copy
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from email.utils import format_datetime
 from types import SimpleNamespace
 
@@ -13,6 +16,8 @@ import pytest
 import structlog
 from pydantic import SecretStr
 
+from app.core.interfaces.ai_usage_recorder import IAiUsageRecorder
+from app.domain.ai import AiFeature, AiUsageContext, LlmKeyUsage, LlmUsage
 from app.exceptions.domain_exceptions import (
     LlmClientError,
     LlmQuotaExhaustedError,
@@ -489,7 +494,7 @@ def test_retry_after_http_date_and_past():
 def test_malformed_embedded_error_code_is_a_controlled_failure(code):
     response = httpx.Response(200, text=json.dumps({"error": {"code": code}}))
     with pytest.raises(LlmClientError):
-        OpenRouterLlmClient._read_response(response)
+        OpenRouterLlmClient._read_body(response)
 
 
 async def test_unsupported_image_type_never_reaches_inference(configured_settings):
@@ -581,3 +586,193 @@ def test_bounds_keep_fields_named_like_a_bound_and_literal_values(field_name):
         "properties": {field_name: {"type": "string", "enum": [literal]}},
         "required": [field_name],
     }
+
+
+USAGE_CONTEXT = AiUsageContext(AiFeature.RECEIPT, uuid.uuid4())
+BILLED_USAGE = {"prompt_tokens": 1200, "completion_tokens": 300, "cost": 0.00042}
+
+
+class RecordingUsage(IAiUsageRecorder):
+    def __init__(self) -> None:
+        self.records: list[tuple[AiUsageContext, LlmUsage]] = []
+
+    async def record(self, context, usage) -> None:
+        self.records.append((context, usage))
+
+
+def make_recording_client(settings, handler):
+    recorder = RecordingUsage()
+    client = OpenRouterLlmClient(
+        settings=settings,
+        usage_recorder=recorder,
+        transport=httpx.MockTransport(handler),
+    )
+    return client, recorder
+
+
+async def test_billed_call_is_recorded_with_the_model_that_answered(
+    configured_settings,
+):
+    def handler(request):
+        body = {**completion(), "model": "synthetic/served", "usage": BILLED_USAGE}
+        return httpx.Response(200, json=body)
+
+    client, recorder = make_recording_client(configured_settings, handler)
+    try:
+        await client.complete(
+            prompt="synthetic", response_schema={}, usage_context=USAGE_CONTEXT
+        )
+    finally:
+        await client.aclose()
+
+    assert recorder.records == [
+        (
+            USAGE_CONTEXT,
+            LlmUsage(
+                model="synthetic/served",
+                prompt_tokens=1200,
+                completion_tokens=300,
+                cost=Decimal("0.00042"),
+            ),
+        )
+    ]
+
+
+async def test_billed_answer_that_cannot_be_used_is_recorded_all_the_same(
+    configured_settings,
+):
+    def handler(request):
+        body = {**completion(content="not json"), "usage": BILLED_USAGE}
+        return httpx.Response(200, json=body)
+
+    client, recorder = make_recording_client(configured_settings, handler)
+    try:
+        with pytest.raises(LlmClientError):
+            await client.complete(
+                prompt="synthetic", response_schema={}, usage_context=USAGE_CONTEXT
+            )
+    finally:
+        await client.aclose()
+
+    # The answer named no model, so the one requested is recorded.
+    [(_, usage)] = recorder.records
+    assert usage.model == configured_settings.openrouter_recipe_models[0]
+
+
+async def test_slow_recording_never_turns_an_answer_into_a_failure(
+    configured_settings,
+):
+    configured_settings.openrouter_completion_timeout_seconds = 0.05
+
+    class SlowUsage(IAiUsageRecorder):
+        async def record(self, context, usage) -> None:
+            await asyncio.sleep(0.1)
+
+    client = OpenRouterLlmClient(
+        settings=configured_settings,
+        usage_recorder=SlowUsage(),
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={**completion(), "usage": BILLED_USAGE})
+        ),
+    )
+    try:
+        assert await client.complete(
+            prompt="synthetic", response_schema={}, usage_context=USAGE_CONTEXT
+        ) == {"lines": []}
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.parametrize(
+    ("response", "context"),
+    [
+        (httpx.Response(429, json={"usage": BILLED_USAGE}), USAGE_CONTEXT),
+        (
+            httpx.Response(200, json={**completion(), "usage": BILLED_USAGE}),
+            None,
+        ),
+    ],
+    ids=["provider_error", "no_context"],
+)
+async def test_call_is_not_recorded_on_error_or_without_context(
+    configured_settings, response, context
+):
+    client, recorder = make_recording_client(configured_settings, lambda _: response)
+    try:
+        with contextlib.suppress(LlmClientError):
+            await client.complete(
+                prompt="synthetic", response_schema={}, usage_context=context
+            )
+    finally:
+        await client.aclose()
+
+    assert recorder.records == []
+
+
+KEY_DATA = {
+    "label": "synthetic",
+    "usage": 25.5,
+    "usage_daily": 1.25,
+    "usage_weekly": 6,
+    "usage_monthly": 20.75,
+    "limit": None,
+    "limit_remaining": None,
+    "limit_reset": None,
+}
+
+
+async def test_key_usage_is_read_from_the_provider(configured_settings):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, json={"data": KEY_DATA})
+
+    client = make_client(configured_settings, handler)
+    try:
+        usage = await client.key_usage()
+    finally:
+        await client.aclose()
+
+    assert calls[0].url == "https://openrouter.ai/api/v1/key"
+    assert calls[0].headers["Authorization"] == "Bearer test-key"
+    assert usage == LlmKeyUsage(
+        usage=Decimal("25.5"),
+        usage_daily=Decimal("1.25"),
+        usage_weekly=Decimal("6"),
+        usage_monthly=Decimal("20.75"),
+    )
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(401, json={"error": {"code": 401, "message": "bad key"}}),
+        httpx.Response(200, json={"data": {"label": "missing usage"}}),
+        httpx.Response(200, text="not json"),
+    ],
+    ids=["rejected", "incomplete", "not_json"],
+)
+async def test_key_usage_that_cannot_be_read_is_unavailable(
+    configured_settings, response
+):
+    client = make_client(configured_settings, lambda _: response)
+    try:
+        with pytest.raises(LlmUnavailableError):
+            await client.key_usage()
+    finally:
+        await client.aclose()
+
+
+async def test_key_usage_without_a_key_makes_no_network_calls(configured_settings):
+    configured_settings.openrouter_api_key = None
+
+    def handler(request):
+        pytest.fail("No key must mean no request")
+
+    client = make_client(configured_settings, handler)
+    try:
+        with pytest.raises(LlmUnavailableError):
+            await client.key_usage()
+    finally:
+        await client.aclose()

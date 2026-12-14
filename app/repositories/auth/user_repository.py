@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import exists, func, or_, select, update
@@ -100,6 +101,17 @@ class UserRepository:
         """Return a user by id, or None if it does not exist."""
         return await self.db.get(User, user_id)
 
+    async def get_for_update(self, user_id: UUID) -> User | None:
+        """Return and lock the current user row until the transaction ends."""
+        query = (
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(query)
+        return result.scalar_one_or_none()
+
     async def get_by_email(self, email: str) -> User | None:
         """Return a user by email, ignoring case, or None if it does not exist."""
         result = await self.db.execute(
@@ -128,12 +140,14 @@ class UserRepository:
         limit: int,
         offset: int,
         role: UserRole | None = None,
-        status: UserStatus | None = None,
+        statuses: Sequence[UserStatus] | None = None,
         search: str | None = None,
     ) -> tuple[list[User], int]:
         """Return a paginated list of users and the total matching count.
 
-        ``search`` matches case-insensitively against email, name, and last_name (OR).
+        ``statuses`` keeps the users in any of them, and a pending user is listed
+        only once their email is verified. ``search`` matches case-insensitively
+        against email, name, and last_name (OR).
         """
         query = select(User)
         count_query = select(func.count()).select_from(User)
@@ -141,12 +155,16 @@ class UserRepository:
         if role is not None:
             query = query.where(User.role == role)
             count_query = count_query.where(User.role == role)
-        if status is not None:
-            query = query.where(User.status == status)
-            count_query = count_query.where(User.status == status)
-            if status == UserStatus.PENDING_VALIDATION:
-                query = query.where(User.is_email_verified.is_(True))
-                count_query = count_query.where(User.is_email_verified.is_(True))
+        if statuses:
+            query = query.where(User.status.in_(statuses))
+            count_query = count_query.where(User.status.in_(statuses))
+            if UserStatus.PENDING_VALIDATION in statuses:
+                verified = or_(
+                    User.status != UserStatus.PENDING_VALIDATION,
+                    User.is_email_verified.is_(True),
+                )
+                query = query.where(verified)
+                count_query = count_query.where(verified)
         if search:
             condition = self._search_condition(search)
             query = query.where(condition)
@@ -230,3 +248,8 @@ class UserRepository:
                 email_verified_at=func.now(),
             )
         )
+
+    async def get_status(self, user_id: UUID) -> UserStatus | None:
+        """Return a user's status, or None if the user does not exist."""
+        result = await self.db.execute(select(User.status).where(User.id == user_id))
+        return result.scalar_one_or_none()
